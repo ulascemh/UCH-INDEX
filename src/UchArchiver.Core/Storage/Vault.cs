@@ -18,6 +18,7 @@ public sealed class Vault : IDisposable
     private const string VerifierText = "UCH-ARCHIVER-VAULT-V1";
     private static readonly string VerifierAad = FieldCipher.Aad("meta", "verifier", 0);
     private static readonly string CounterAad = FieldCipher.Aad("meta", "counter", 0);
+    private static readonly string SettingsAad = FieldCipher.Aad("meta", "settings", 0);
 
     private Vault(SqliteConnection connection, MasterKey key)
     {
@@ -27,6 +28,9 @@ public sealed class Vault : IDisposable
 
     public MasterKey Key { get; }
     public SqliteConnection Connection { get; }
+
+    /// <summary>Serializes all access to the single SQLite connection (archive jobs run on worker threads).</summary>
+    public object Gate { get; } = new();
 
     public static bool Exists(string path) => File.Exists(path);
 
@@ -98,6 +102,11 @@ public sealed class Vault : IDisposable
     /// <summary>Reserves the next global archive number and commits the increment immediately.</summary>
     public int ReserveArchiveNumber()
     {
+        lock (Gate) return ReserveArchiveNumberCore();
+    }
+
+    private int ReserveArchiveNumberCore()
+    {
         using var tx = Connection.BeginTransaction();
         var next = int.Parse(FieldCipher.DecryptString(Key, GetMeta(Connection, "counter", tx), CounterAad), CultureInfo.InvariantCulture);
         if (next > Archive.ArchiveName.Max)
@@ -105,6 +114,30 @@ public sealed class Vault : IDisposable
         SetMeta(Connection, tx, "counter", FieldCipher.EncryptString(Key, (next + 1).ToString(CultureInfo.InvariantCulture), CounterAad));
         tx.Commit();
         return next;
+    }
+
+    /// <summary>Settings saved in the vault, or null if never saved.</summary>
+    public VaultSettings? LoadSettings()
+    {
+        lock (Gate) return LoadSettingsCore();
+    }
+
+    private VaultSettings? LoadSettingsCore()
+    {
+        using var cmd = Connection.CreateCommand();
+        cmd.CommandText = "SELECT value FROM meta WHERE key = 'settings';";
+        if (cmd.ExecuteScalar() is not byte[] blob) return null;
+        return JsonSerializer.Deserialize<VaultSettings>(FieldCipher.Decrypt(Key, blob, SettingsAad));
+    }
+
+    public void SaveSettings(VaultSettings settings)
+    {
+        lock (Gate)
+        {
+            using var tx = Connection.BeginTransaction();
+            SetMeta(Connection, tx, "settings", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(settings), SettingsAad));
+            tx.Commit();
+        }
     }
 
     internal void SetNextArchiveNumber(int next)

@@ -17,11 +17,16 @@ public sealed class VaultRepository(Vault vault)
     /// <summary>Stores an archive, its files and any new vocabulary in one transaction. Returns the archive id.</summary>
     public long AddArchive(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password)
     {
+        lock (vault.Gate) return AddArchiveCore(rec, files, password);
+    }
+
+    private long AddArchiveCore(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password)
+    {
         ArgumentNullException.ThrowIfNull(rec);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(password);
 
-        var existingVocab = LoadVocab()
+        var existingVocab = LoadVocabCore()
             .Select(v => VocabKey(v.Kind, v.Value))
             .ToHashSet();
 
@@ -59,6 +64,11 @@ public sealed class VaultRepository(Vault vault)
 
     public IReadOnlyList<StoredArchive> LoadAll()
     {
+        lock (vault.Gate) return LoadAllCore();
+    }
+
+    private IReadOnlyList<StoredArchive> LoadAllCore()
+    {
         var files = new Dictionary<long, List<StoredFile>>();
         using (var cmd = Conn.CreateCommand())
         {
@@ -91,6 +101,11 @@ public sealed class VaultRepository(Vault vault)
 
     public string GetPassword(long archiveId)
     {
+        lock (vault.Gate) return GetPasswordCore(archiveId);
+    }
+
+    private string GetPasswordCore(long archiveId)
+    {
         using var cmd = Conn.CreateCommand();
         cmd.CommandText = "SELECT password_enc FROM archives WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", archiveId);
@@ -99,6 +114,11 @@ public sealed class VaultRepository(Vault vault)
     }
 
     public IReadOnlyList<long> FindArchiveIdsContaining(byte[] fileSha3)
+    {
+        lock (vault.Gate) return FindArchiveIdsContainingCore(fileSha3);
+    }
+
+    private IReadOnlyList<long> FindArchiveIdsContainingCore(byte[] fileSha3)
     {
         using var cmd = Conn.CreateCommand();
         cmd.CommandText = "SELECT DISTINCT archive_id FROM files WHERE fp = $fp ORDER BY archive_id;";
@@ -110,6 +130,11 @@ public sealed class VaultRepository(Vault vault)
     }
 
     public IReadOnlyList<VocabEntry> LoadVocab()
+    {
+        lock (vault.Gate) return LoadVocabCore();
+    }
+
+    private IReadOnlyList<VocabEntry> LoadVocabCore()
     {
         using var cmd = Conn.CreateCommand();
         cmd.CommandText = "SELECT id, blob_enc FROM vocab ORDER BY id;";
