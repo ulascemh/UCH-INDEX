@@ -7,10 +7,13 @@
         <TextBlock DockPanel.Dock="Top" Text="Archive locations" FontSize="20" FontWeight="SemiBold" />
         <TextBlock DockPanel.Dock="Top" Margin="0,6,0,12" TextWrapping="Wrap" Opacity="0.8"
                    Text="Folders scanned for archives and offered as targets for new archives. Drives C: and D: are not allowed." />
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="Cancel" IsCancel="True" MinWidth="100" Margin="0,0,8,0" />
-            <Button Content="Save" Command="{Binding SaveCommand}" MinWidth="100" Style="{DynamicResource AccentButtonStyle}" />
-        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Left" Content="Change master password…" Click="OnChangePassword" MinWidth="180" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel" IsCancel="True" MinWidth="100" Margin="0,0,8,0" />
+                <Button Content="Save" Command="{Binding SaveCommand}" MinWidth="100" Style="{DynamicResource AccentButtonStyle}" />
+            </StackPanel>
+        </DockPanel>
         <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0">
             <Button Content="Add…" Command="{Binding AddRootCommand}" MinWidth="100" Margin="0,0,0,8" />
             <Button Content="Remove" Command="{Binding RemoveRootCommand}" CommandParameter="{Binding SelectedItem, ElementName=RootList}" MinWidth="100" />

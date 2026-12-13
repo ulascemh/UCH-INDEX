@@ -45,6 +45,13 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
         Log.Info("Settings saved");
     }
 
+    /// <summary>Changes the master password (re-encrypts the vault). Throws WrongPasswordException for a wrong current password.</summary>
+    public void ChangePassword(string current, string next, KdfParams? p = null)
+    {
+        Vault.ChangePassword(current, next, p ?? KdfParams.Default);
+        Log.Info("Master password changed");
+    }
+
     /// <summary>Reloads archives, vocabulary and settings from the vault and rebuilds the search index.</summary>
     public void Reload()
     {

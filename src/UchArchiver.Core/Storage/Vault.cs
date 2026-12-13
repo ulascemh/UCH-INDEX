@@ -26,7 +26,8 @@ public sealed class Vault : IDisposable
         Key = key;
     }
 
-    public MasterKey Key { get; }
+    /// <summary>The current key; replaced by <see cref="ChangePassword"/>.</summary>
+    public MasterKey Key { get; private set; }
     public SqliteConnection Connection { get; }
 
     /// <summary>Serializes all access to the single SQLite connection (archive jobs run on worker threads).</summary>
@@ -150,6 +151,93 @@ public sealed class Vault : IDisposable
             if (next > current)
                 SetMeta(Connection, tx, "counter", FieldCipher.EncryptString(Key, next.ToString(CultureInfo.InvariantCulture), CounterAad));
             tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Changes the master password: re-encrypts every encrypted value with a key derived from the new password
+    /// (new salt) and recomputes duplicate fingerprints, all in one transaction. On any failure nothing changes.
+    /// </summary>
+    /// <exception cref="WrongPasswordException">The current password is wrong.</exception>
+    public void ChangePassword(string currentPassword, string newPassword, KdfParams p)
+    {
+        lock (Gate)
+        {
+            var kdf = JsonSerializer.Deserialize<KdfRecord>(GetMeta(Connection, "kdf"))
+                      ?? throw new InvalidDataException("Vault KDF parameters are missing.");
+            using (var check = MasterKey.Derive(currentPassword, Convert.FromBase64String(kdf.Salt), new KdfParams(kdf.Mem, kdf.Iter, kdf.Par)))
+            {
+                if (!check.EncKey.SequenceEqual(Key.EncKey)) throw new WrongPasswordException();
+            }
+
+            var salt = MasterKey.NewSalt();
+            var newKey = MasterKey.Derive(newPassword, salt, p);
+            try
+            {
+                using var tx = Connection.BeginTransaction();
+                foreach (var (metaKey, aad) in new[] { ("verifier", VerifierAad), ("counter", CounterAad), ("settings", SettingsAad) })
+                {
+                    using var cmd = Connection.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "SELECT value FROM meta WHERE key = $k;";
+                    cmd.Parameters.AddWithValue("$k", metaKey);
+                    if (cmd.ExecuteScalar() is byte[] blob)
+                        SetMeta(Connection, tx, metaKey, FieldCipher.Encrypt(newKey, FieldCipher.Decrypt(Key, blob, aad), aad));
+                }
+                Reencrypt(tx, newKey, "archives", "id", "payload_enc", "payload");
+                Reencrypt(tx, newKey, "archives", "id", "password_enc", "password");
+                Reencrypt(tx, newKey, "files", "id", "payload_enc", "payload", plain =>
+                {
+                    var sha3 = JsonDocument.Parse(plain).RootElement.GetProperty("Sha3").GetBytesFromBase64();
+                    return ("fp", Keyed.Fingerprint(newKey, sha3));
+                });
+                Reencrypt(tx, newKey, "thumbs", "id", "blob_enc", "blob");
+                Reencrypt(tx, newKey, "trees", "archive_id", "blob_enc", "blob");
+                Reencrypt(tx, newKey, "vocab", "id", "blob_enc", "blob");
+                SetMeta(Connection, tx, "kdf",
+                    JsonSerializer.SerializeToUtf8Bytes(new KdfRecord(Convert.ToBase64String(salt), p.MemoryKiB, p.Iterations, p.Parallelism)));
+                tx.Commit();
+            }
+            catch
+            {
+                newKey.Dispose();
+                throw;
+            }
+            var old = Key;
+            Key = newKey;
+            old.Dispose();
+        }
+    }
+
+    /// <summary>Re-encrypts one column of every row; <paramref name="extra"/> may also rewrite another column from the plaintext.</summary>
+    private void Reencrypt(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
+        Func<byte[], (string Column, byte[] Value)>? extra = null)
+    {
+        var rows = new List<(long Id, byte[] Blob)>();
+        using (var read = Connection.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = $"SELECT {idColumn}, {column} FROM {table};";
+            using var r = read.ExecuteReader();
+            while (r.Read()) rows.Add((r.GetInt64(0), (byte[])r[1]));
+        }
+        foreach (var (id, blob) in rows)
+        {
+            var aad = FieldCipher.Aad(table, aadColumn, id);
+            var plain = FieldCipher.Decrypt(Key, blob, aad);
+            using var write = Connection.CreateCommand();
+            write.Transaction = tx;
+            var set = $"{column} = $v";
+            write.Parameters.AddWithValue("$v", FieldCipher.Encrypt(newKey, plain, aad));
+            if (extra is not null)
+            {
+                var (extraColumn, extraValue) = extra(plain);
+                set += $", {extraColumn} = $x";
+                write.Parameters.AddWithValue("$x", extraValue);
+            }
+            write.CommandText = $"UPDATE {table} SET {set} WHERE {idColumn} = $id;";
+            write.Parameters.AddWithValue("$id", id);
+            write.ExecuteNonQuery();
         }
     }
 

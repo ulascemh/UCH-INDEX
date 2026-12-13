@@ -11,6 +11,8 @@ public sealed partial class SettingsViewModel(AppSession session, IDialogs dialo
 {
     public event Action? Saved;
 
+    public AppSession Session => session;
+
     public ObservableCollection<string> Roots { get; } = new(session.Settings.Roots);
 
     [RelayCommand]
