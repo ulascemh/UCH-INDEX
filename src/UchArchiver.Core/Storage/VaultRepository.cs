@@ -14,13 +14,18 @@ public sealed class VaultRepository(Vault vault)
     private SqliteConnection Conn => vault.Connection;
     private MasterKey Key => vault.Key;
 
-    /// <summary>Stores an archive, its files and any new vocabulary in one transaction. Returns the archive id.</summary>
-    public long AddArchive(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password)
+    /// <summary>
+    /// Stores an archive, its files, their thumbnails (keyed by relative path) and any new vocabulary in one
+    /// transaction. Returns the archive id.
+    /// </summary>
+    public long AddArchive(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
+        IReadOnlyDictionary<string, byte[]>? thumbnails = null)
     {
-        lock (vault.Gate) return AddArchiveCore(rec, files, password);
+        lock (vault.Gate) return AddArchiveCore(rec, files, password, thumbnails);
     }
 
-    private long AddArchiveCore(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password)
+    private long AddArchiveCore(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
+        IReadOnlyDictionary<string, byte[]>? thumbnails)
     {
         ArgumentNullException.ThrowIfNull(rec);
         ArgumentNullException.ThrowIfNull(files);
@@ -38,8 +43,16 @@ public sealed class VaultRepository(Vault vault)
             ("$pw", FieldCipher.EncryptString(Key, password, FieldCipher.Aad("archives", "password", archiveId))));
 
         var fileId = NextId("files", tx);
+        var thumbId = NextId("thumbs", tx);
         foreach (var f in files)
         {
+            if (thumbnails is not null && thumbnails.TryGetValue(f.RelativePath, out var thumb))
+            {
+                Insert(tx, "INSERT INTO thumbs(id, file_id, blob_enc) VALUES($id, $f, $b);",
+                    ("$id", thumbId), ("$f", fileId),
+                    ("$b", FieldCipher.Encrypt(Key, thumb, FieldCipher.Aad("thumbs", "blob", thumbId))));
+                thumbId++;
+            }
             ArgumentNullException.ThrowIfNull(f.Sha3, nameof(HashedFile.Sha3));
             Insert(tx, "INSERT INTO files(id, archive_id, fp, payload_enc) VALUES($id, $a, $fp, $p);",
                 ("$id", fileId), ("$a", archiveId),
@@ -69,6 +82,14 @@ public sealed class VaultRepository(Vault vault)
 
     private IReadOnlyList<StoredArchive> LoadAllCore()
     {
+        var withThumb = new HashSet<long>();
+        using (var cmd = Conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT file_id FROM thumbs;";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) withThumb.Add(r.GetInt64(0));
+        }
+
         var files = new Dictionary<long, List<StoredFile>>();
         using (var cmd = Conn.CreateCommand())
         {
@@ -80,7 +101,7 @@ public sealed class VaultRepository(Vault vault)
                 var file = Deserialize<HashedFile>((byte[])r[2], FieldCipher.Aad("files", "payload", id));
                 var archiveId = r.GetInt64(1);
                 if (!files.TryGetValue(archiveId, out var list)) files[archiveId] = list = [];
-                list.Add(new StoredFile(id, file));
+                list.Add(new StoredFile(id, file) { HasThumbnail = withThumb.Contains(id) });
             }
         }
 
@@ -111,6 +132,47 @@ public sealed class VaultRepository(Vault vault)
         cmd.Parameters.AddWithValue("$id", archiveId);
         var blob = cmd.ExecuteScalar() as byte[] ?? throw new KeyNotFoundException($"Archive {archiveId} not found.");
         return FieldCipher.DecryptString(Key, blob, FieldCipher.Aad("archives", "password", archiveId));
+    }
+
+    /// <summary>The thumbnail stored for a file, or null.</summary>
+    public byte[]? LoadThumbnail(long fileId)
+    {
+        lock (vault.Gate)
+        {
+            using var cmd = Conn.CreateCommand();
+            cmd.CommandText = "SELECT id, blob_enc FROM thumbs WHERE file_id = $f ORDER BY id LIMIT 1;";
+            cmd.Parameters.AddWithValue("$f", fileId);
+            using var r = cmd.ExecuteReader();
+            return r.Read() ? FieldCipher.Decrypt(Key, (byte[])r[1], FieldCipher.Aad("thumbs", "blob", r.GetInt64(0))) : null;
+        }
+    }
+
+    /// <summary>Files that are already stored in some archive, with those archives' numbers (ascending).</summary>
+    public IReadOnlyList<DuplicateFile> FindDuplicates(IReadOnlyList<HashedFile> files)
+    {
+        lock (vault.Gate)
+        {
+            var numbers = new Dictionary<long, int>();
+            var result = new List<DuplicateFile>();
+            foreach (var f in files)
+            {
+                var ids = FindArchiveIdsContainingCore(f.Sha3);
+                if (ids.Count == 0) continue;
+                var nums = ids.Select(id => numbers.TryGetValue(id, out var n) ? n : numbers[id] = ArchiveNumberCore(id))
+                    .Order().ToList();
+                result.Add(new DuplicateFile(f, nums));
+            }
+            return result;
+        }
+    }
+
+    private int ArchiveNumberCore(long archiveId)
+    {
+        using var cmd = Conn.CreateCommand();
+        cmd.CommandText = "SELECT payload_enc FROM archives WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", archiveId);
+        var blob = (byte[])cmd.ExecuteScalar()!;
+        return Deserialize<ArchiveRecord>(blob, FieldCipher.Aad("archives", "payload", archiveId)).Number;
     }
 
     public IReadOnlyList<long> FindArchiveIdsContaining(byte[] fileSha3)

@@ -124,4 +124,47 @@ public sealed class VaultRepositoryTests : IDisposable
         _repo.AddArchive(Rec(1, new ArchiveFields { Tags = ["  Space  ", " "], Studio = "" }), [File("a", "a")], "p");
         Assert.Equal([new VocabEntry(VocabKinds.Tag, "Space")], _repo.LoadVocab());
     }
+
+    [Fact]
+    public void VideoInfo_RoundTrips()
+    {
+        var info = new VideoInfo(12.5, 29.97, 1920, 1080, "16:9");
+        _repo.AddArchive(Rec(1), [File("a.mp4", "v") with { Video = info }, File("b.txt", "t")], "pw");
+        var files = Assert.Single(_repo.LoadAll()).Files;
+        Assert.Equal(info, files[0].File.Video);
+        Assert.Null(files[1].File.Video);
+    }
+
+    [Fact]
+    public void Thumbnail_StoredEncrypted_LoadedByFileId()
+    {
+        var thumb = "THUMB-MARKER"u8.ToArray();
+        _repo.AddArchive(Rec(1), [File("a.mp4", "v"), File("b.txt", "t")], "pw",
+            new Dictionary<string, byte[]> { ["a.mp4"] = thumb });
+        var files = Assert.Single(_repo.LoadAll()).Files;
+        Assert.True(files[0].HasThumbnail);
+        Assert.False(files[1].HasThumbnail);
+        Assert.Equal(thumb, _repo.LoadThumbnail(files[0].Id));
+        _vault.Dispose();
+        var raw = System.IO.File.ReadAllBytes(Path.Combine(_t.Path, "vault.db"));
+        Assert.Equal(-1, raw.AsSpan().IndexOf(thumb));
+    }
+
+    [Fact]
+    public void LoadThumbnail_None_ReturnsNull()
+    {
+        _repo.AddArchive(Rec(1), [File("a.mp4", "v")], "pw");
+        Assert.Null(_repo.LoadThumbnail(Assert.Single(_repo.LoadAll()).Files[0].Id));
+    }
+
+    [Fact]
+    public void FindDuplicates_ReturnsArchiveNumbers()
+    {
+        _repo.AddArchive(Rec(7), [File("x.mp4", "X")], "pw");
+        _repo.AddArchive(Rec(3), [File("copy/x.mp4", "X"), File("z.mp4", "Z")], "pw");
+        var x = File("new/x.mp4", "X");
+        var dup = Assert.Single(_repo.FindDuplicates([x, File("y.mp4", "Y")]));
+        Assert.Equal("new/x.mp4", dup.File.RelativePath);
+        Assert.Equal([3, 7], dup.ArchiveNumbers);
+    }
 }

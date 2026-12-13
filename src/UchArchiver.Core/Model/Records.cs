@@ -1,7 +1,17 @@
 namespace UchArchiver.Core.Model;
 
 /// <summary>A hashed source file. RelativePath uses '/' separators and is relative to the source root.</summary>
-public sealed record HashedFile(string RelativePath, long Size, byte[] Sha3);
+public sealed record HashedFile(string RelativePath, long Size, byte[] Sha3)
+{
+    /// <summary>Video metadata, for video files in video archives (null otherwise or when it could not be read).</summary>
+    public VideoInfo? Video { get; init; }
+}
+
+/// <summary>AspectRatio is display aspect ratio like "16:9".</summary>
+public sealed record VideoInfo(double DurationSeconds, double FrameRate, int Width, int Height, string AspectRatio);
+
+/// <summary>A file that is already stored in one or more archives.</summary>
+public sealed record DuplicateFile(HashedFile File, IReadOnlyList<int> ArchiveNumbers);
 
 /// <summary>Folder hashing progress.</summary>
 public sealed record HashProgress(int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
@@ -27,7 +37,10 @@ public sealed record ArchiveRecord(int Number, ArchiveType Type, string Root, lo
     public IReadOnlyList<string> EmptyDirectories { get; init; } = [];
 }
 
-public sealed record StoredFile(long Id, HashedFile File);
+public sealed record StoredFile(long Id, HashedFile File)
+{
+    public bool HasThumbnail { get; init; }
+}
 
 public sealed record StoredArchive(long Id, ArchiveRecord Record, IReadOnlyList<StoredFile> Files);
 
