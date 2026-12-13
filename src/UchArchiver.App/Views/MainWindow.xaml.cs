@@ -1,0 +1,39 @@
+using System.Collections.Specialized;
+using System.Windows;
+using System.Windows.Controls;
+using UchArchiver.App.ViewModels;
+
+namespace UchArchiver.App.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly MainViewModel _vm;
+
+    public MainWindow(MainViewModel vm)
+    {
+        InitializeComponent();
+        DataContext = _vm = vm;
+        ((INotifyCollectionChanged)vm.Console.Lines).CollectionChanged += (_, _) =>
+        {
+            if (ConsoleList.Items.Count > 0) ConsoleList.ScrollIntoView(ConsoleList.Items[^1]);
+        };
+    }
+
+    public event Action? NewArchiveRequested;
+    public event Action? SettingsRequested;
+
+    private void OnTreeSelection(object sender, RoutedPropertyChangedEventArgs<object> e) =>
+        _vm.Selected = e.NewValue as ArchiveItem;
+
+    private void OnNewArchive(object sender, RoutedEventArgs e) => NewArchiveRequested?.Invoke();
+
+    private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
+
+    private static ArchiveItem? ItemOf(object sender) => (sender as FrameworkElement)?.DataContext as ArchiveItem;
+
+    private void OnExtract(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.ExtractCommand.Execute(i); }
+
+    private void OnOpen(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.OpenIn7ZipCommand.Execute(i); }
+
+    private void OnCopyPassword(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.CopyPasswordCommand.Execute(i); }
+}

@@ -1,7 +1,59 @@
+using System.Security.Cryptography;
 using System.Windows;
+using UchArchiver.App.Services;
+using UchArchiver.App.ViewModels;
+using UchArchiver.App.Views;
+using UchArchiver.Core.Logging;
 
 namespace UchArchiver.App;
 
 public partial class App : Application
 {
+    private AppSession? _session;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        if (!SHA3_256.IsSupported)
+        {
+            MessageBox.Show("This version of Windows does not support SHA3-256. Please install the latest Windows updates.",
+                "UCH Archiver", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+
+        var log = new ConsoleLog();
+        _session = new AppSession(AppContext.BaseDirectory, log);
+
+        var unlock = new UnlockWindow(new UnlockViewModel(_session));
+        var unlocked = false;
+        ((UnlockViewModel)unlock.DataContext).Succeeded += () => { unlocked = true; unlock.Close(); };
+        unlock.ShowDialog();
+        if (!unlocked)
+        {
+            Shutdown();
+            return;
+        }
+
+        ShowMain(log);
+    }
+
+    private void ShowMain(ConsoleLog log)
+    {
+        MainWindow? main = null;
+        var clipboard = new WpfClipboard();
+        var dialogs = new WpfDialogs(() => main, clipboard);
+        var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
+        var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
+        main = new MainWindow(vm);
+        main.Closed += (_, _) => Shutdown();
+        MainWindow = main;
+        main.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _session?.Dispose();
+        base.OnExit(e);
+    }
 }

@@ -1,0 +1,66 @@
+using UchArchiver.Core.Archive;
+using UchArchiver.Core.Model;
+
+namespace UchArchiver.App.ViewModels;
+
+public sealed class RootItem(RootNode node)
+{
+    public RootNode Node { get; } = node;
+    public string Header { get; } = node.Available ? node.Root : node.Root + " (not connected)";
+    public bool Available => Node.Available;
+    public IReadOnlyList<ArchiveItem> Children { get; } = node.Archives.Select(a => new ArchiveItem(a)).ToList();
+}
+
+public sealed class ArchiveItem(LocatedArchive archive)
+{
+    public LocatedArchive Archive { get; } = archive;
+    public string Header { get; } = BuildHeader(archive);
+    public bool IsOk => Archive.State == ArchiveState.Ok;
+
+    public static string Title(StoredArchive s) =>
+        s.Record.Fields.Name ?? s.Files.FirstOrDefault()?.File.RelativePath ?? "(untitled)";
+
+    private static string BuildHeader(LocatedArchive a)
+    {
+        var number = ArchiveName.Base(a.Number);
+        if (a.Stored is null) return $"{number} · not in vault";
+        var text = $"{number} · {a.Stored.Record.Type} · {Title(a.Stored)}";
+        return a.State == ArchiveState.Missing ? text + " (missing)" : text;
+    }
+}
+
+/// <summary>What the center panel shows for one archive.</summary>
+public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<string, string>> Lines, IReadOnlyList<string> Files,
+    LocatedArchive? Located)
+{
+    public const int MaxFiles = 500;
+
+    public static ArchiveDetails From(StoredArchive s, LocatedArchive? located)
+    {
+        var r = s.Record;
+        var f = r.Fields;
+        var lines = new List<KeyValuePair<string, string>>
+        {
+            new("Type", r.Type.ToString()),
+            new("Location", r.Root),
+            new("Status", located?.State switch { ArchiveState.Ok => "Available", ArchiveState.Missing => "Missing", _ => "Not found" }),
+            new("Size", Format.Bytes(r.TotalBytes)),
+            new("Volumes", r.Volumes.ToString()),
+            new("Created", r.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm")),
+        };
+        void Add(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) lines.Add(new(key, value)); }
+        Add("Category", f.Category);
+        Add("Studio", f.Studio);
+        Add("Artist", f.Artist);
+        Add("Actors", string.Join(", ", f.Actors));
+        Add("Tags", string.Join(", ", f.Tags));
+        Add("Description", f.Description);
+        lines.Add(new("Files", s.Files.Count.ToString("N0")));
+        return new ArchiveDetails($"{ArchiveName.Base(r.Number)} · {ArchiveItem.Title(s)}", lines,
+            s.Files.Take(MaxFiles).Select(x => x.File.RelativePath).ToList(), located);
+    }
+
+    public static ArchiveDetails Unknown(LocatedArchive a) =>
+        new($"{ArchiveName.Base(a.Number)} · not in vault",
+            [new("Location", a.FirstVolumePath ?? a.Root), new("Status", "This archive is not recorded in the vault.")], [], a);
+}

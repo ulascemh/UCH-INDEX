@@ -1,0 +1,211 @@
+using UchArchiver.App.Services;
+using UchArchiver.App.ViewModels;
+using UchArchiver.Core.Crypto;
+using UchArchiver.Core.Logging;
+using UchArchiver.Core.Model;
+using UchArchiver.Core.Storage;
+using UchArchiver.Core.Tests;
+
+namespace UchArchiver.App.Tests;
+
+public sealed class MainViewModelTests : IDisposable
+{
+    private readonly TempDir _base = new();
+    private readonly TempDir _root = new();
+    private readonly string _missingRoot = Path.Combine(Path.GetTempPath(), "uch-missing-" + Guid.NewGuid());
+    private readonly ConsoleLog _log = new();
+    private readonly AppSession _session;
+    private readonly FakeDialogs _dialogs = new();
+    private readonly FakeClipboard _clipboard = new();
+    private readonly FakeLauncher _launcher = new();
+
+    public MainViewModelTests()
+    {
+        _session = new AppSession(_base.Path, _log);
+        _session.CreateVault("password1", KdfParams.Fast);
+        _session.SaveSettings(new VaultSettings { Roots = [_root.Path, _missingRoot] });
+        AddArchive(1, _root.Path, "Forest Pack", "Textures", "trees/oak.png");
+        AddArchive(2, _missingRoot, "Family 2019", null, "beach.jpg");
+        _root.File("00001.001", "x");
+        _root.File("00009.001", "x");
+        _session.Reload();
+    }
+
+    public void Dispose()
+    {
+        _session.Dispose();
+        _base.Dispose();
+        _root.Dispose();
+    }
+
+    private void AddArchive(int number, string root, string name, string? category, string file) =>
+        _session.Repo.AddArchive(
+            new ArchiveRecord(number, ArchiveType.Resource, root, 2048, 1, new DateTimeOffset(2026, 12, 13, 9, 30, 0, TimeSpan.Zero),
+                new ArchiveFields { Name = name, Category = category, Description = "desc " + name }),
+            [new HashedFile(file, 2048, new byte[32])], "pw-" + number);
+
+    private MainViewModel Vm() => new(_session, _dialogs, _clipboard, _launcher, new ConsoleViewModel(_log, a => a()));
+
+    [Fact]
+    public void Refresh_BuildsRootsFromLocator()
+    {
+        var vm = Vm();
+        Assert.Equal(2, vm.Roots.Count);
+        Assert.Equal(_root.Path, vm.Roots[0].Header);
+        Assert.Equal(["00001 · Resource · Forest Pack", "00009 · not in vault"], vm.Roots[0].Children.Select(c => c.Header));
+    }
+
+    [Fact]
+    public void UnavailableRoot_HeaderSaysNotConnected_ArchiveMissing()
+    {
+        var vm = Vm();
+        Assert.Equal(_missingRoot + " (not connected)", vm.Roots[1].Header);
+        Assert.Equal("00002 · Resource · Family 2019 (missing)", Assert.Single(vm.Roots[1].Children).Header);
+    }
+
+    [Fact]
+    public void Select_ShowsDetails()
+    {
+        var vm = Vm();
+        vm.Selected = vm.Roots[0].Children[0];
+        var d = vm.Details!;
+        Assert.Equal("00001 · Forest Pack", d.Title);
+        var lines = d.Lines.ToDictionary(l => l.Key, l => l.Value);
+        Assert.Equal("Resource", lines["Type"]);
+        Assert.Equal(_root.Path, lines["Location"]);
+        Assert.Equal("2 KB", lines["Size"]);
+        Assert.Equal("Textures", lines["Category"]);
+        Assert.Equal("desc Forest Pack", lines["Description"]);
+        Assert.Equal("1", lines["Files"]);
+        Assert.Equal(["trees/oak.png"], d.Files);
+    }
+
+    [Fact]
+    public void Select_UnknownArchive_ShowsNotInVault()
+    {
+        var vm = Vm();
+        vm.Selected = vm.Roots[0].Children[1];
+        Assert.Equal("00009 · not in vault", vm.Details!.Title);
+        Assert.Empty(vm.Details.Files);
+    }
+
+    [Fact]
+    public void Search_FiltersResults_EmptyRestores()
+    {
+        var vm = Vm();
+        vm.SearchText = "family";
+        Assert.True(vm.IsSearching);
+        Assert.Equal(["00002 · Family 2019"], vm.SearchResults.Select(r => r.Title));
+        vm.SearchText = "  ";
+        Assert.False(vm.IsSearching);
+        Assert.Empty(vm.SearchResults);
+    }
+
+    [Fact]
+    public void Console_ReceivesLogLines_Capped()
+    {
+        var console = new ConsoleViewModel(_log, a => a());
+        _log.Info("hello");
+        Assert.Matches(@"^\d{2}:\d{2}:\d{2} INFO  hello$", console.Lines[^1]);
+        for (var i = 0; i < 2100; i++) _log.Warn($"w{i}");
+        Assert.Equal(ConsoleViewModel.MaxLines, console.Lines.Count);
+        Assert.EndsWith("WARN  w2099", console.Lines[^1]);
+    }
+
+    [Fact]
+    public void FormatBytes_Units()
+    {
+        Assert.Equal("512 B", Format.Bytes(512));
+        Assert.Equal("2 KB", Format.Bytes(2048));
+        Assert.Equal("1.5 MB", Format.Bytes(1572864));
+        Assert.Equal("9.31 GB", Format.Bytes(10_000_000_000));
+    }
+
+    private ArchiveItem Ok(MainViewModel vm) => vm.Roots[0].Children[0];
+
+    [Fact]
+    public void Extract_LaunchesWithPasswordAndFolder()
+    {
+        var vm = Vm();
+        _dialogs.FolderToPick = @"Z:\out dir";
+        vm.ExtractCommand.Execute(Ok(vm));
+        var spec = Assert.Single(_launcher.Started);
+        Assert.EndsWith("7zG.exe", spec.FileName);
+        Assert.Equal(["x", "-ppw-1", @"-oZ:\out dir", "-y", Path.Combine(_root.Path, "00001.001")], spec.Arguments);
+        Assert.Contains(_log.Snapshot(), e => e.Message == @"Extracting 00001 to Z:\out dir");
+    }
+
+    [Fact]
+    public void Extract_Cancelled_NoLaunch()
+    {
+        var vm = Vm();
+        _dialogs.FolderToPick = null;
+        vm.ExtractCommand.Execute(Ok(vm));
+        Assert.Empty(_launcher.Started);
+    }
+
+    [Fact]
+    public async Task Open_SetsClipboard_Launches_ClearsAfterDelay()
+    {
+        var gate = new TaskCompletionSource();
+        var vm = Vm();
+        vm.ClipboardDelay = _ => gate.Task;
+        vm.OpenIn7ZipCommand.Execute(Ok(vm));
+        Assert.Equal("pw-1", _clipboard.Text);
+        var spec = Assert.Single(_launcher.Started);
+        Assert.EndsWith("7zFM.exe", spec.FileName);
+        Assert.Equal([Path.Combine(_root.Path, "00001.001")], spec.Arguments);
+        gate.SetResult();
+        await vm.PendingClipboardClear!;
+        Assert.Equal("", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task ClipboardGuard_DoesNotClearChangedClipboard()
+    {
+        var gate = new TaskCompletionSource();
+        var clip = new FakeClipboard();
+        clip.SetText("secret");
+        var pending = ClipboardGuard.ClearLater(clip, "secret", TimeSpan.FromSeconds(60), _ => gate.Task);
+        clip.SetText("user copied something else");
+        gate.SetResult();
+        await pending;
+        Assert.Equal("user copied something else", clip.Text);
+    }
+
+    [Fact]
+    public void CopyPassword_SetsClipboard()
+    {
+        var vm = Vm();
+        vm.ClipboardDelay = _ => new TaskCompletionSource().Task;
+        vm.CopyPasswordCommand.Execute(Ok(vm));
+        Assert.Equal("pw-1", _clipboard.Text);
+    }
+
+    [Fact]
+    public void Commands_DisabledForMissingOrUnknownArchive()
+    {
+        var vm = Vm();
+        var missing = vm.Roots[1].Children[0];
+        var unknown = vm.Roots[0].Children[1];
+        foreach (var item in new[] { missing, unknown })
+        {
+            Assert.False(vm.ExtractCommand.CanExecute(item));
+            Assert.False(vm.OpenIn7ZipCommand.CanExecute(item));
+            Assert.False(vm.CopyPasswordCommand.CanExecute(item));
+        }
+        Assert.True(vm.ExtractCommand.CanExecute(Ok(vm)));
+    }
+
+    [Fact]
+    public void Log_NeverContainsPassword()
+    {
+        var vm = Vm();
+        vm.ClipboardDelay = _ => new TaskCompletionSource().Task;
+        _dialogs.FolderToPick = @"Z:\out";
+        vm.ExtractCommand.Execute(Ok(vm));
+        vm.OpenIn7ZipCommand.Execute(Ok(vm));
+        vm.CopyPasswordCommand.Execute(Ok(vm));
+        Assert.All(_log.Snapshot(), e => Assert.DoesNotContain("pw-1", e.Message));
+    }
+}
