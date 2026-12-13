@@ -96,7 +96,7 @@ public sealed class MainViewModelTests : IDisposable
         var vm = Vm();
         vm.SearchText = "family";
         Assert.True(vm.IsSearching);
-        Assert.Equal(["00002 · Family 2019"], vm.SearchResults.Select(r => r.Title));
+        Assert.Equal(["00002 · Family 2019"], vm.SearchResults.Select(r => r.Details.Title));
         vm.SearchText = "  ";
         Assert.False(vm.IsSearching);
         Assert.Empty(vm.SearchResults);
@@ -317,7 +317,7 @@ public sealed class MainViewModelTests : IDisposable
         AddVideoArchive(3);
         var vm = Vm();
         vm.SearchText = "holiday";
-        Assert.Empty(Assert.Single(vm.SearchResults).Media);
+        Assert.Empty(Assert.Single(vm.SearchResults).Details.Media);
     }
 
     [Fact]
@@ -326,5 +326,47 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Equal("00:00:10", Format.Duration(10));
         Assert.Equal("01:32:10", Format.Duration(5530.4));
         Assert.Equal("26:00:00", Format.Duration(93600));
+    }
+
+    [Fact]
+    public void Search_ResultCarriesTreeItem_ActionsWork()
+    {
+        var vm = Vm();
+        vm.ClipboardDelay = _ => new TaskCompletionSource().Task;
+        vm.SearchText = "family";
+        var result = Assert.Single(vm.SearchResults);
+        Assert.Equal(2, result.Item.Archive.Number);
+        vm.CopyPasswordCommand.Execute(result.Item);
+        Assert.Equal("pw-2", _clipboard.Text);
+    }
+
+    [Fact]
+    public void Search_ShowsMatchedFiles()
+    {
+        var vm = Vm();
+        vm.SearchText = "oak";
+        Assert.Equal(["trees/oak.png"], Assert.Single(vm.SearchResults).MatchedFiles);
+        vm.SearchText = "name:forest";
+        Assert.Empty(Assert.Single(vm.SearchResults).MatchedFiles);
+    }
+
+    [Fact]
+    public void ShowDetails_ClearsSearch_SelectsItem()
+    {
+        var vm = Vm();
+        vm.SearchText = "forest";
+        vm.ShowDetailsCommand.Execute(Assert.Single(vm.SearchResults));
+        Assert.False(vm.IsSearching);
+        Assert.Equal("", vm.SearchText);
+        Assert.Equal(1, vm.Selected!.Archive.Number);
+        Assert.NotNull(vm.Details);
+    }
+
+    [Fact]
+    public void CanCopyPassword_ForMissingArchive()
+    {
+        var vm = Vm();
+        Assert.True(vm.Roots[1].Children[0].CanCopyPassword);
+        Assert.False(vm.Roots[0].Children.Single(c => c.Archive.Number == 9).CanCopyPassword);
     }
 }

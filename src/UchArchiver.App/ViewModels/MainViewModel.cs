@@ -26,7 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ConsoleViewModel Console { get; }
     public AppSession Session => _session;
     public ObservableCollection<RootItem> Roots { get; } = [];
-    public ObservableCollection<ArchiveDetails> SearchResults { get; } = [];
+    public ObservableCollection<SearchResult> SearchResults { get; } = [];
 
     [ObservableProperty] private ArchiveItem? _selected;
     [ObservableProperty] private ArchiveDetails? _details;
@@ -130,9 +130,23 @@ public sealed partial class MainViewModel : ObservableObject
         SearchResults.Clear();
         IsSearching = !string.IsNullOrWhiteSpace(SearchText);
         if (!IsSearching) return;
-        var located = Roots.SelectMany(r => r.Children).Select(c => c.Archive)
-            .Where(a => a.Stored is not null).ToDictionary(a => a.Stored!.Id);
+        var items = Roots.SelectMany(r => r.Children).Where(c => c.Archive.Stored is not null)
+            .ToDictionary(c => c.Archive.Stored!.Id);
         foreach (var hit in _session.Index.Search(SearchText))
-            SearchResults.Add(ArchiveDetails.From(hit, located.GetValueOrDefault(hit.Id)));
+        {
+            // Every vault archive appears in the tree (under its recorded root when not found on disk).
+            if (!items.TryGetValue(hit.Id, out var item)) continue;
+            SearchResults.Add(new SearchResult(item, ArchiveDetails.From(hit, item.Archive),
+                Core.Storage.MemoryIndex.MatchingFiles(hit, SearchText)));
+        }
+    }
+
+    /// <summary>Leaves the search and shows the archive in the tree and the details panel.</summary>
+    [RelayCommand]
+    private void ShowDetails(SearchResult? result)
+    {
+        if (result is null) return;
+        SearchText = "";
+        Selected = Roots.SelectMany(r => r.Children).FirstOrDefault(c => c.Archive.Number == result.Item.Archive.Number);
     }
 }

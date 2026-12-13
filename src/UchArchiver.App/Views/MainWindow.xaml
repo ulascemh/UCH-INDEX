@@ -56,7 +56,7 @@
             <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" MinWidth="90" Margin="6,0,0,0" />
             <TextBox x:Name="SearchBox" Margin="10,0,0,0" VerticalContentAlignment="Center"
                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                     ToolTip="Search names, tags, actors, categories, descriptions, file names and archive numbers" />
+                     ToolTip="Search names, tags, actors, studios, artists, categories, descriptions, file names and archive numbers.&#x0a;Narrow a word to one field with field:value, e.g. actor:ann  tag:&quot;road trip&quot;  type:video  file:oak.&#x0a;Fields: actor, studio, tag, artist, category, name, desc, file, type." />
         </DockPanel>
 
         <!-- Tree + center -->
@@ -98,7 +98,7 @@
                                     <MenuItem Header="Extract Archive…" Click="OnExtract" IsEnabled="{Binding IsOk}" />
                                     <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding IsOk}" />
                                     <Separator />
-                                    <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding IsOk}" />
+                                    <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding CanCopyPassword}" />
                                 </ContextMenu>
                             </TextBlock.ContextMenu>
                         </TextBlock>
@@ -153,7 +153,43 @@
                         <TextBlock Margin="0,0,0,10" Opacity="0.7">
                             <Run Text="{Binding SearchResults.Count, Mode=OneWay}" /><Run Text=" result(s)" />
                         </TextBlock>
-                        <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource DetailsTemplate}" />
+                        <ItemsControl ItemsSource="{Binding SearchResults}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:SearchResult}">
+                                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                            Padding="0,0,0,8" Margin="0,0,0,12" Background="Transparent"
+                                            ToolTip="Right-click for actions. Double-click to show details.">
+                                        <Border.InputBindings>
+                                            <MouseBinding Gesture="LeftDoubleClick"
+                                                          Command="{Binding DataContext.ShowDetailsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding}" />
+                                        </Border.InputBindings>
+                                        <Border.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Show details" Click="OnShowDetails" />
+                                                <Separator />
+                                                <MenuItem Header="Extract Archive…" Click="OnExtract" IsEnabled="{Binding Item.IsOk}" />
+                                                <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding Item.IsOk}" />
+                                                <Separator />
+                                                <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding Item.CanCopyPassword}" />
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+                                        <StackPanel>
+                                            <ContentControl Content="{Binding Details}" ContentTemplate="{StaticResource DetailsTemplate}" />
+                                            <ItemsControl ItemsSource="{Binding MatchedFiles}" Margin="0,-10,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock FontFamily="Consolas" Opacity="0.85">
+                                                            <Run Text="↳ " /><Run Text="{Binding Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

@@ -29,7 +29,17 @@ public partial class MainWindow : Window
 
     private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
 
-    private static ArchiveItem? ItemOf(object sender) => (sender as FrameworkElement)?.DataContext as ArchiveItem;
+    private static ArchiveItem? ItemOf(object sender) => (sender as FrameworkElement)?.DataContext switch
+    {
+        ArchiveItem item => item,
+        SearchResult result => result.Item,
+        _ => null,
+    };
+
+    private void OnShowDetails(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SearchResult r) _vm.ShowDetailsCommand.Execute(r);
+    }
 
     private void OnExtract(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.ExtractCommand.Execute(i); }
 

@@ -17,6 +17,9 @@ public sealed class ArchiveItem(LocatedArchive archive)
     public string Header { get; } = BuildHeader(archive);
     public bool IsOk => Archive.State == ArchiveState.Ok;
 
+    /// <summary>The password is in the vault, so it can be copied even when the archive's drive is offline.</summary>
+    public bool CanCopyPassword => Archive.Stored is not null;
+
     public static string Title(StoredArchive s) =>
         s.Record.Fields.Name ?? s.Files.FirstOrDefault()?.File.RelativePath ?? "(untitled)";
 
@@ -66,6 +69,9 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Thumbnail)));
     }
 }
+
+/// <summary>A search hit: its tree item (for actions), its details, and the files that matched the query.</summary>
+public sealed record SearchResult(ArchiveItem Item, ArchiveDetails Details, IReadOnlyList<string> MatchedFiles);
 
 /// <summary>What the center panel shows for one archive.</summary>
 public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<string, string>> Lines, IReadOnlyList<string> Files,
