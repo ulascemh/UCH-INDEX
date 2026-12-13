@@ -1,0 +1,34 @@
+using System.ComponentModel;
+using System.Windows;
+using UchArchiver.App.ViewModels;
+
+namespace UchArchiver.App.Views;
+
+public partial class NewArchiveWindow : Window
+{
+    private readonly NewArchiveViewModel _vm;
+
+    public NewArchiveWindow(NewArchiveViewModel vm)
+    {
+        InitializeComponent();
+        DataContext = _vm = vm;
+        vm.Completed += Close;
+    }
+
+    private void OnCancel(object sender, RoutedEventArgs e)
+    {
+        if (_vm.IsBusy) _vm.CancelCommand.Execute(null);
+        else Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        // Closing while archiving would orphan the job; cancel it first.
+        if (_vm.IsBusy)
+        {
+            _vm.CancelCommand.Execute(null);
+            e.Cancel = true;
+        }
+        base.OnClosing(e);
+    }
+}

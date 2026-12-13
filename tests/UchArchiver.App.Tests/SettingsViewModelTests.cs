@@ -1,0 +1,66 @@
+using UchArchiver.App.Services;
+using UchArchiver.App.ViewModels;
+using UchArchiver.Core.Crypto;
+using UchArchiver.Core.Logging;
+using UchArchiver.Core.Storage;
+using UchArchiver.Core.Tests;
+
+namespace UchArchiver.App.Tests;
+
+public sealed class SettingsViewModelTests : IDisposable
+{
+    private readonly TempDir _base = new();
+    private readonly AppSession _session;
+    private readonly FakeDialogs _dialogs = new();
+
+    public SettingsViewModelTests()
+    {
+        _session = new AppSession(_base.Path, new ConsoleLog());
+        _session.CreateVault("password1", KdfParams.Fast);
+    }
+
+    public void Dispose()
+    {
+        _session.Dispose();
+        _base.Dispose();
+    }
+
+    [Fact]
+    public void StartsWithCurrentRoots() =>
+        Assert.Equal(VaultSettings.DefaultRoots, new SettingsViewModel(_session, _dialogs).Roots);
+
+    [Fact]
+    public void AddRoot_RejectsC()
+    {
+        var vm = new SettingsViewModel(_session, _dialogs);
+        _dialogs.FolderToPick = @"C:\Archives";
+        vm.AddRootCommand.Execute(null);
+        Assert.Equal("Archive locations cannot be on drive C: or D:.", Assert.Single(_dialogs.Errors));
+        Assert.DoesNotContain(@"C:\Archives", vm.Roots);
+    }
+
+    [Fact]
+    public void AddRoot_IgnoresDuplicate_RemoveRoot()
+    {
+        var vm = new SettingsViewModel(_session, _dialogs);
+        _dialogs.FolderToPick = @"e:\";
+        vm.AddRootCommand.Execute(null);
+        Assert.Equal(4, vm.Roots.Count);
+        vm.RemoveRootCommand.Execute(@"F:\");
+        Assert.DoesNotContain(@"F:\", vm.Roots);
+    }
+
+    [Fact]
+    public void Save_Persists()
+    {
+        var vm = new SettingsViewModel(_session, _dialogs);
+        var saved = false;
+        vm.Saved += () => saved = true;
+        _dialogs.FolderToPick = @"K:\Archive";
+        vm.AddRootCommand.Execute(null);
+        vm.SaveCommand.Execute(null);
+        Assert.True(saved);
+        Assert.Contains(@"K:\Archive", _session.Settings.Roots);
+        Assert.Contains(@"K:\Archive", _session.Vault.LoadSettings()!.Roots);
+    }
+}

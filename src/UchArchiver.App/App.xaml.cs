@@ -46,6 +46,17 @@ public partial class App : Application
         var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
         var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
         main = new MainWindow(vm);
+        main.NewArchiveRequested += () =>
+        {
+            var wizard = new NewArchiveViewModel(_session!, dialogs, root => new System.IO.DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace);
+            new NewArchiveWindow(wizard) { Owner = main }.ShowDialog();
+            vm.Refresh();
+        };
+        main.SettingsRequested += () =>
+        {
+            new SettingsWindow(new SettingsViewModel(_session!, dialogs)) { Owner = main }.ShowDialog();
+            vm.Refresh();
+        };
         main.Closed += (_, _) => Shutdown();
         MainWindow = main;
         main.Show();
