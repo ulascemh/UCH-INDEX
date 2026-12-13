@@ -120,12 +120,12 @@ public sealed class NewArchiveViewModelTests : IDisposable
         vm.PickFolderCommand.Execute(null);
         vm.Name = "X";
         vm.Target = vm.Targets[0];
-        _rootBig.File("00001.001", "already here");
+        Directory.Delete(_src.Path, true);
 
         await vm.CreateCommand.ExecuteAsync(null);
 
         Assert.Empty(_dialogs.Passwords);
-        Assert.Contains("00001 already exists", Assert.Single(_dialogs.Errors));
+        Assert.Contains("Source folder not found", Assert.Single(_dialogs.Errors));
         Assert.Empty(_session.Archives);
         Assert.False(vm.IsBusy);
     }

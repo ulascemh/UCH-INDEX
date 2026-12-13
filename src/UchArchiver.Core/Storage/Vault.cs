@@ -140,6 +140,19 @@ public sealed class Vault : IDisposable
         }
     }
 
+    /// <summary>Moves the counter forward to at least <paramref name="next"/> (never backwards).</summary>
+    public void EnsureNextArchiveNumberAtLeast(int next)
+    {
+        lock (Gate)
+        {
+            using var tx = Connection.BeginTransaction();
+            var current = int.Parse(FieldCipher.DecryptString(Key, GetMeta(Connection, "counter", tx), CounterAad), CultureInfo.InvariantCulture);
+            if (next > current)
+                SetMeta(Connection, tx, "counter", FieldCipher.EncryptString(Key, next.ToString(CultureInfo.InvariantCulture), CounterAad));
+            tx.Commit();
+        }
+    }
+
     internal void SetNextArchiveNumber(int next)
     {
         using var tx = Connection.BeginTransaction();

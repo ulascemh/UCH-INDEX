@@ -122,14 +122,14 @@ public sealed class ArchiveJobTests : IDisposable
     }
 
     [Fact]
-    public async Task Run_ExistingVolumeOnTarget_Throws_ExistingFileUntouched()
+    public async Task Run_ExistingVolumeOnTarget_SkipsNumber_ExistingFileUntouched()
     {
         _src.File("a.txt", "a");
         var existing = _target.File("00001.001", "do not touch");
-        var ex = await Assert.ThrowsAsync<IOException>(() => Job().RunAsync(Req(), null, CancellationToken.None));
-        Assert.Contains("00001", ex.Message);
+        var result = await Job().RunAsync(Req(), null, CancellationToken.None);
+        Assert.Equal(2, result.Number);
         Assert.Equal("do not touch", File.ReadAllText(existing));
-        Assert.Empty(_repo.LoadAll());
+        Assert.Equal(["00001.001", "00002.001"], TargetFiles());
     }
 
     [Fact]
@@ -217,5 +217,20 @@ public sealed class ArchiveJobTests : IDisposable
         var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
         Assert.Contains("Path =  lead.txt", listing);
         Assert.Contains(@"Path =  sp dir\in\ z.txt", listing);
+    }
+
+    [Fact]
+    public async Task Run_SkipsNumbersUsedOnAnyKnownRoot()
+    {
+        using var other = new TempDir();
+        other.File("00001.001", "old");
+        other.File("00005.001", "old");
+        other.File("00005.002", "old");
+        _src.File("a.txt", "a");
+        var result = await Job().RunAsync(Req() with { KnownRoots = [other.Path, _target.Path] }, null, CancellationToken.None);
+        Assert.Equal(6, result.Number);
+        Assert.Equal(["00006.001"], TargetFiles());
+        var next = await Job().RunAsync(Req() with { KnownRoots = [other.Path, _target.Path] }, null, CancellationToken.None);
+        Assert.Equal(7, next.Number);
     }
 }

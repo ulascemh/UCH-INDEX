@@ -85,4 +85,15 @@ public class VaultTests
         File.Delete(DbPath(t));
         Assert.False(File.Exists(DbPath(t)));
     }
+
+    [Fact]
+    public void EnsureNextArchiveNumberAtLeast_OnlyMovesForward()
+    {
+        using var t = new TempDir();
+        using var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast);
+        v.EnsureNextArchiveNumberAtLeast(701);
+        Assert.Equal(701, v.ReserveArchiveNumber());
+        v.EnsureNextArchiveNumberAtLeast(5);
+        Assert.Equal(702, v.ReserveArchiveNumber());
+    }
 }

@@ -7,7 +7,8 @@ using UchArchiver.Core.Storage;
 namespace UchArchiver.Core.Archive;
 
 public sealed record ArchiveRequest(string SourceFolder, string TargetRoot, ArchiveType Type, ArchiveFields Fields,
-    IReadOnlySet<string>? ExcludedRelativePaths = null, long VolumeBytes = VolumePlanner.ChunkBytes, int CompressionLevel = 9);
+    IReadOnlySet<string>? ExcludedRelativePaths = null, long VolumeBytes = VolumePlanner.ChunkBytes, int CompressionLevel = 9,
+    IReadOnlyList<string>? KnownRoots = null);
 
 public sealed record ArchiveResult(long ArchiveId, int Number, string Password, IReadOnlyList<string> VolumePaths);
 
@@ -52,6 +53,9 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         var available = _freeSpace(req.TargetRoot);
         if (available < required) throw new InsufficientSpaceException(required, available);
 
+        // Archive numbers are global: never reuse a number that exists on any known archive location.
+        var highestOnDisk = HighestNumberOnDisk([req.TargetRoot, .. req.KnownRoots ?? []]);
+        if (highestOnDisk > 0) vault.EnsureNextArchiveNumberAtLeast(highestOnDisk + 1);
         var number = vault.ReserveArchiveNumber();
         var baseName = ArchiveName.Base(number);
         if (ArchiveName.ExistingVolumes(req.TargetRoot, number).Any())
@@ -94,6 +98,28 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             else log.Error($"Archive {baseName} failed: {ex.Message.Replace(password, "***", StringComparison.Ordinal)}");
             throw;
         }
+    }
+
+    private static int HighestNumberOnDisk(IEnumerable<string> roots)
+    {
+        var max = 0;
+        foreach (var root in roots.Where(Directory.Exists))
+        {
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(root, "?????.???"))
+                {
+                    var name = Path.GetFileName(path);
+                    if (name.Length == 9 && name[5] == '.' && int.TryParse(name.AsSpan(0, 5), out var n) && name[6..].All(char.IsAsciiDigit))
+                        max = Math.Max(max, n);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // An unreadable location cannot be checked; the target itself is still checked below.
+            }
+        }
+        return max;
     }
 
     private static async Task DeleteVolumesAsync(string root, int number)

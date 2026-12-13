@@ -89,7 +89,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
             Name = Name.Trim(),
             Category = string.IsNullOrWhiteSpace(Category) ? null : Category.Trim(),
             Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-        }, CompressionLevel: _compressionLevel);
+        }, CompressionLevel: _compressionLevel, KnownRoots: _session.Settings.Roots);
         var progress = new Progress<JobProgress>(p => { Stage = p.Stage; Percent = p.Percent; });
 
         try
