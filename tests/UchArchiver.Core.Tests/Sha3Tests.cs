@@ -22,9 +22,3 @@ public class Sha3Tests
         Assert.Equal(data.Length, reported);
     }
 }
-
-/// <summary>IProgress that invokes synchronously (Progress&lt;T&gt; posts asynchronously).</summary>
-internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
-{
-    public void Report(T value) => handler(value);
-}
