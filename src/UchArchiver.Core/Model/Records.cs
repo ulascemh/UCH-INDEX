@@ -5,3 +5,36 @@ public sealed record HashedFile(string RelativePath, long Size, byte[] Sha3);
 
 /// <summary>Folder hashing progress.</summary>
 public sealed record HashProgress(int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
+
+public enum ArchiveType { Video, Manga, Resource, Other }
+
+/// <summary>User-entered archive information. Which fields apply depends on the archive type.</summary>
+public sealed record ArchiveFields
+{
+    public string? Name { get; init; }
+    public string? Category { get; init; }
+    public string? Description { get; init; }
+    public string? Studio { get; init; }
+    public string? Artist { get; init; }
+    public IReadOnlyList<string> Actors { get; init; } = [];
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
+
+public sealed record ArchiveRecord(int Number, ArchiveType Type, string Root, long TotalBytes, int Volumes,
+    DateTimeOffset Created, ArchiveFields Fields);
+
+public sealed record StoredFile(long Id, HashedFile File);
+
+public sealed record StoredArchive(long Id, ArchiveRecord Record, IReadOnlyList<StoredFile> Files);
+
+/// <summary>An autocomplete value. Kind is one of <see cref="VocabKinds"/>.</summary>
+public sealed record VocabEntry(string Kind, string Value);
+
+public static class VocabKinds
+{
+    public const string Actor = "actor";
+    public const string Studio = "studio";
+    public const string Tag = "tag";
+    public const string Artist = "artist";
+    public const string Category = "category";
+}
