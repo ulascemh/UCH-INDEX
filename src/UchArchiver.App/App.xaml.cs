@@ -10,6 +10,7 @@ namespace UchArchiver.App;
 public partial class App : Application
 {
     private AppSession? _session;
+    private SecretClipboard? _secrets;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -23,6 +24,12 @@ public partial class App : Application
         }
 
         var log = new ConsoleLog();
+        DispatcherUnhandledException += (_, args) =>
+        {
+            log.Error($"Unexpected error: {args.Exception.Message}");
+            MessageBox.Show(args.Exception.Message, "UCH Archiver", MessageBoxButton.OK, MessageBoxImage.Error);
+            args.Handled = true;
+        };
         _session = new AppSession(AppContext.BaseDirectory, log);
 
         var unlock = new UnlockWindow(new UnlockViewModel(_session));
@@ -41,14 +48,14 @@ public partial class App : Application
     private void ShowMain(ConsoleLog log)
     {
         MainWindow? main = null;
-        var clipboard = new WpfClipboard();
+        var clipboard = _secrets = new SecretClipboard(new WpfClipboard());
         var dialogs = new WpfDialogs(() => main, clipboard);
         var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
         var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
         main = new MainWindow(vm);
         main.NewArchiveRequested += () =>
         {
-            var wizard = new NewArchiveViewModel(_session!, dialogs, root => new System.IO.DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace);
+            var wizard = new NewArchiveViewModel(_session!, dialogs, root => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace);
             new NewArchiveWindow(wizard) { Owner = main }.ShowDialog();
             vm.Refresh();
         };
@@ -64,6 +71,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _secrets?.ClearIfStillSecret();
         _session?.Dispose();
         base.OnExit(e);
     }

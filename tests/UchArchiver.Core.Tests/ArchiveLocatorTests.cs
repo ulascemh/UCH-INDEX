@@ -73,4 +73,28 @@ public class ArchiveLocatorTests
         var node = Assert.Single(ArchiveLocator.Locate([t.Path], []));
         Assert.Equal([1], node.Archives.Select(a => a.Number));
     }
+
+    [Fact]
+    public void Locate_MovedArchive_MatchedOnOtherRoot()
+    {
+        using var e = new TempDir();
+        using var f = new TempDir();
+        f.File("00012.001", "moved here");
+        var nodes = ArchiveLocator.Locate([e.Path, f.Path], [Stored(1, 12, e.Path)]);
+        Assert.Empty(nodes[0].Archives);
+        var moved = Assert.Single(nodes[1].Archives);
+        Assert.Equal(ArchiveState.Ok, moved.State);
+        Assert.Equal(1, moved.Stored!.Id);
+        Assert.Equal(Path.Combine(f.Path, "00012.001"), moved.FirstVolumePath);
+    }
+
+    [Fact]
+    public void HighestNumber_AcrossAvailableRoots()
+    {
+        using var e = new TempDir();
+        e.File("00007.001", "x");
+        e.File("00700.001", "x");
+        var nodes = ArchiveLocator.Locate([e.Path, Path.Combine(Path.GetTempPath(), "uch-none-" + Guid.NewGuid())], []);
+        Assert.Equal(700, ArchiveLocator.HighestNumberOnDisk(nodes));
+    }
 }

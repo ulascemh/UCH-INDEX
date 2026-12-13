@@ -20,6 +20,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     private readonly Func<string, long> _freeSpace;
     private readonly int _compressionLevel;
     private CancellationTokenSource? _cts;
+    private bool _created;
 
     public NewArchiveViewModel(AppSession session, IDialogs dialogs, Func<string, long> freeSpace, int compressionLevel = 9)
     {
@@ -49,12 +50,29 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     public string SourceSummary => SourceFolder is null ? "No folder selected" : $"{SourceFolder}   ({Format.Bytes(SourceBytes)})";
 
     [RelayCommand]
-    private void PickFolder()
+    private async Task PickFolderAsync()
     {
         var folder = _dialogs.PickFolder("Choose the folder to archive");
         if (folder is null) return;
         SourceFolder = folder;
-        SourceBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        Stage = "Measuring folder";
+        IsBusy = true;
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+            SourceBytes = await Task.Run(() => new DirectoryInfo(folder).EnumerateFiles("*", options).Sum(f => f.Length));
+        }
+        catch (Exception ex)
+        {
+            _dialogs.Error(ex.Message);
+            SourceFolder = null;
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+            Stage = "";
+        }
         if (string.IsNullOrWhiteSpace(Name)) Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
         OnPropertyChanged(nameof(SourceSummary));
         RebuildTargets();
@@ -66,7 +84,9 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         Targets.Clear();
         foreach (var root in _session.Settings.Roots.Where(Directory.Exists))
         {
-            var free = _freeSpace(root);
+            long free;
+            try { free = _freeSpace(root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { free = 0; }
             Targets.Add(new TargetOption(root, free, free >= required));
         }
         Target = Targets.FirstOrDefault(t => t.Enough);
@@ -77,7 +97,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         CategorySuggestions = _session.Index.Suggest(Core.Model.VocabKinds.Category, value);
 
     private bool CanCreate() =>
-        !IsBusy && SourceFolder is not null && !string.IsNullOrWhiteSpace(Name) && Target is { Enough: true };
+        !IsBusy && !_created && SourceFolder is not null && !string.IsNullOrWhiteSpace(Name) && Target is { Enough: true };
 
     [RelayCommand(CanExecute = nameof(CanCreate))]
     private async Task CreateAsync()
@@ -98,6 +118,8 @@ public sealed partial class NewArchiveViewModel : ObservableObject
             var token = _cts.Token;
             var result = await Task.Run(() => job.RunAsync(request, progress, token), token);
             _session.Reload();
+            _created = true;
+            IsBusy = false;
             _dialogs.ShowPassword(result.Number, result.Password);
             Completed?.Invoke();
         }

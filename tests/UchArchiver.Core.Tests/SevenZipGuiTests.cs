@@ -9,7 +9,8 @@ public class SevenZipGuiTests
     {
         var spec = SevenZipGui.Extract(@"X:\tools\7zG.exe", @"E:\Çağrı arşiv\00001.001", "pw123", @"C:\out dir");
         Assert.Equal(@"X:\tools\7zG.exe", spec.FileName);
-        Assert.Equal(["x", "-ppw123", @"-oC:\out dir", "-y", @"E:\Çağrı arşiv\00001.001"], spec.Arguments);
+        // No -y: 7-Zip must ask before overwriting files in the destination.
+        Assert.Equal(["x", "-ppw123", @"-oC:\out dir", @"E:\Çağrı arşiv\00001.001"], spec.Arguments);
     }
 
     [Fact]

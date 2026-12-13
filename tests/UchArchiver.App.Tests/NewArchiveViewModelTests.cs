@@ -38,15 +38,15 @@ public sealed class NewArchiveViewModelTests : IDisposable
 
     private long Free(string root) => root == _rootSmall.Path ? 100 : long.MaxValue / 2;
 
-    private NewArchiveViewModel Vm() => new(_session, _dialogs, Free, compressionLevel: 1);
+    private NewArchiveViewModel Vm(Func<string, long>? free = null) => new(_session, _dialogs, free ?? Free, compressionLevel: 1);
 
     [Fact]
-    public void Create_DisabledUntilFolderNameAndTarget()
+    public async Task Create_DisabledUntilFolderNameAndTarget()
     {
         var vm = Vm();
         Assert.False(vm.CreateCommand.CanExecute(null));
         _dialogs.FolderToPick = _src.Path;
-        vm.PickFolderCommand.Execute(null);
+        await vm.PickFolderCommand.ExecuteAsync(null);
         Assert.Equal(_src.Path, vm.SourceFolder);
         Assert.Equal(10, vm.SourceBytes);
         // Picking a folder pre-fills the name and the first target with enough space.
@@ -63,11 +63,11 @@ public sealed class NewArchiveViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Targets_ExcludeUnavailable_MarkInsufficientSpace()
+    public async Task Targets_ExcludeUnavailable_MarkInsufficientSpace()
     {
         var vm = Vm();
         _dialogs.FolderToPick = _src.Path;
-        vm.PickFolderCommand.Execute(null);
+        await vm.PickFolderCommand.ExecuteAsync(null);
         Assert.Equal([_rootBig.Path, _rootSmall.Path], vm.Targets.Select(t => t.Root));
         Assert.True(vm.Targets[0].Enough);
         Assert.False(vm.Targets[1].Enough);
@@ -89,7 +89,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
         var completed = false;
         vm.Completed += () => completed = true;
         _dialogs.FolderToPick = _src.Path;
-        vm.PickFolderCommand.Execute(null);
+        await vm.PickFolderCommand.ExecuteAsync(null);
         vm.Name = "Forest Pack";
         vm.Category = "Textures";
         vm.Description = "Mossy rocks";
@@ -117,7 +117,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
     {
         var vm = Vm();
         _dialogs.FolderToPick = _src.Path;
-        vm.PickFolderCommand.Execute(null);
+        await vm.PickFolderCommand.ExecuteAsync(null);
         vm.Name = "X";
         vm.Target = vm.Targets[0];
         Directory.Delete(_src.Path, true);
@@ -139,5 +139,27 @@ public sealed class NewArchiveViewModelTests : IDisposable
         var vm = Vm();
         vm.Category = "te";
         Assert.Equal(["Textures"], vm.CategorySuggestions);
+    }
+
+    [Fact]
+    public async Task Completed_RaisedAfterBusyCleared()
+    {
+        var vm = Vm();
+        bool? busyAtCompleted = null;
+        vm.Completed += () => busyAtCompleted = vm.IsBusy;
+        _dialogs.FolderToPick = _src.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.False(busyAtCompleted);
+    }
+
+    [Fact]
+    public async Task FreeSpaceProbeThrows_TargetMarkedNotEnough()
+    {
+        var vm = Vm(_ => throw new IOException("device not ready"));
+        _dialogs.FolderToPick = _src.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.All(vm.Targets, t => Assert.False(t.Enough));
+        Assert.False(vm.CreateCommand.CanExecute(null));
     }
 }

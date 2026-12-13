@@ -44,7 +44,7 @@ public sealed class MainViewModelTests : IDisposable
                 new ArchiveFields { Name = name, Category = category, Description = "desc " + name }),
             [new HashedFile(file, 2048, new byte[32])], "pw-" + number);
 
-    private MainViewModel Vm() => new(_session, _dialogs, _clipboard, _launcher, new ConsoleViewModel(_log, a => a()));
+    private MainViewModel Vm() => new(_session, _dialogs, new SecretClipboard(_clipboard), _launcher, new ConsoleViewModel(_log, a => a()));
 
     [Fact]
     public void Refresh_BuildsRootsFromLocator()
@@ -131,7 +131,7 @@ public sealed class MainViewModelTests : IDisposable
         vm.ExtractCommand.Execute(Ok(vm));
         var spec = Assert.Single(_launcher.Started);
         Assert.EndsWith("7zG.exe", spec.FileName);
-        Assert.Equal(["x", "-ppw-1", @"-oZ:\out dir", "-y", Path.Combine(_root.Path, "00001.001")], spec.Arguments);
+        Assert.Equal(["x", "-ppw-1", @"-oZ:\out dir", Path.Combine(_root.Path, "00001.001")], spec.Arguments);
         Assert.Contains(_log.Snapshot(), e => e.Message == @"Extracting 00001 to Z:\out dir");
     }
 
@@ -192,8 +192,10 @@ public sealed class MainViewModelTests : IDisposable
         {
             Assert.False(vm.ExtractCommand.CanExecute(item));
             Assert.False(vm.OpenIn7ZipCommand.CanExecute(item));
-            Assert.False(vm.CopyPasswordCommand.CanExecute(item));
         }
+        Assert.False(vm.CopyPasswordCommand.CanExecute(unknown));
+        // The password is the user's fail-safe: available whenever the vault knows the archive.
+        Assert.True(vm.CopyPasswordCommand.CanExecute(missing));
         Assert.True(vm.ExtractCommand.CanExecute(Ok(vm)));
     }
 
@@ -207,5 +209,46 @@ public sealed class MainViewModelTests : IDisposable
         vm.OpenIn7ZipCommand.Execute(Ok(vm));
         vm.CopyPasswordCommand.Execute(Ok(vm));
         Assert.All(_log.Snapshot(), e => Assert.DoesNotContain("pw-1", e.Message));
+    }
+
+    [Fact]
+    public void CopyPassword_MissingArchive_Works()
+    {
+        var vm = Vm();
+        vm.ClipboardDelay = _ => new TaskCompletionSource().Task;
+        vm.CopyPasswordCommand.Execute(vm.Roots[1].Children[0]);
+        Assert.Equal("pw-2", _clipboard.Text);
+    }
+
+    [Fact]
+    public void Secrets_UseHistoryExcludedSetter()
+    {
+        var vm = Vm();
+        vm.ClipboardDelay = _ => new TaskCompletionSource().Task;
+        vm.CopyPasswordCommand.Execute(Ok(vm));
+        Assert.Equal(1, _clipboard.SecretWrites);
+    }
+
+    [Fact]
+    public void SecretClipboard_ClearIfStillSecret()
+    {
+        var clip = new FakeClipboard();
+        var secrets = new SecretClipboard(clip) { Delay = _ => new TaskCompletionSource().Task };
+        secrets.Copy("s1");
+        secrets.ClearIfStillSecret();
+        Assert.Equal("", clip.Text);
+
+        secrets.Copy("s2");
+        clip.SetText("something else");
+        secrets.ClearIfStillSecret();
+        Assert.Equal("something else", clip.Text);
+    }
+
+    [Fact]
+    public void Refresh_LearnsHighestNumberOnDisk()
+    {
+        _ = Vm();
+        // Root holds 00001.001 and 00009.001: the next archive must not reuse any of them.
+        Assert.Equal(10, _session.Vault.ReserveArchiveNumber());
     }
 }

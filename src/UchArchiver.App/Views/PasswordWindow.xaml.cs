@@ -5,9 +5,9 @@ namespace UchArchiver.App.Views;
 
 public partial class PasswordWindow : Window
 {
-    private readonly IClipboard _clipboard;
+    private readonly SecretClipboard _clipboard;
 
-    public PasswordWindow(int number, string password, IClipboard clipboard)
+    public PasswordWindow(int number, string password, SecretClipboard clipboard)
     {
         InitializeComponent();
         _clipboard = clipboard;
@@ -18,8 +18,7 @@ public partial class PasswordWindow : Window
 
     private void OnCopy(object sender, RoutedEventArgs e)
     {
-        _clipboard.SetText(PasswordText.Text);
-        _ = ClipboardGuard.ClearLater(_clipboard, PasswordText.Text, ClipboardGuard.DefaultDelay);
+        _clipboard.Copy(PasswordText.Text);
         CopiedText.Visibility = Visibility.Visible;
     }
 }

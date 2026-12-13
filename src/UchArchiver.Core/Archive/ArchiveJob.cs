@@ -54,7 +54,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         if (available < required) throw new InsufficientSpaceException(required, available);
 
         // Archive numbers are global: never reuse a number that exists on any known archive location.
-        var highestOnDisk = HighestNumberOnDisk([req.TargetRoot, .. req.KnownRoots ?? []]);
+        var highestOnDisk = HighestNumberOnDisk([req.TargetRoot, .. req.KnownRoots ?? []], log);
         if (highestOnDisk > 0) vault.EnsureNextArchiveNumberAtLeast(highestOnDisk + 1);
         var number = vault.ReserveArchiveNumber();
         var baseName = ArchiveName.Base(number);
@@ -100,11 +100,16 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         }
     }
 
-    private static int HighestNumberOnDisk(IEnumerable<string> roots)
+    private static int HighestNumberOnDisk(IEnumerable<string> roots, ConsoleLog log)
     {
         var max = 0;
-        foreach (var root in roots.Where(Directory.Exists))
+        foreach (var root in roots)
         {
+            if (!Directory.Exists(root))
+            {
+                log.Warn($"Archive location {root} is not available; its archive numbers could not be checked");
+                continue;
+            }
             try
             {
                 foreach (var path in Directory.EnumerateFiles(root, "?????.???"))
@@ -116,7 +121,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // An unreadable location cannot be checked; the target itself is still checked below.
+                log.Warn($"Archive location {root} is not available; its archive numbers could not be checked ({ex.Message})");
             }
         }
         return max;

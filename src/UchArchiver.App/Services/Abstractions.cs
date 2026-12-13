@@ -5,6 +5,10 @@ namespace UchArchiver.App.Services;
 public interface IClipboard
 {
     void SetText(string text);
+
+    /// <summary>Sets a secret: excluded from clipboard history, cloud sync and clipboard monitors.</summary>
+    void SetSecret(string text);
+
     string? GetText();
 }
 

@@ -19,7 +19,9 @@ internal sealed class FakeDialogs : IDialogs
 internal sealed class FakeClipboard : IClipboard
 {
     public string? Text { get; set; }
+    public int SecretWrites { get; private set; }
     public void SetText(string text) => Text = text;
+    public void SetSecret(string text) { Text = text; SecretWrites++; }
     public string? GetText() => Text;
 }
 

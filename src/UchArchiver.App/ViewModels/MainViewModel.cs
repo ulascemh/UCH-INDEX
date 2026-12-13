@@ -10,10 +10,10 @@ public sealed partial class MainViewModel : ObservableObject
 {
     private readonly AppSession _session;
     private readonly IDialogs _dialogs;
-    private readonly IClipboard _clipboard;
+    private readonly SecretClipboard _clipboard;
     private readonly IProcessLauncher _launcher;
 
-    public MainViewModel(AppSession session, IDialogs dialogs, IClipboard clipboard, IProcessLauncher launcher, ConsoleViewModel console)
+    public MainViewModel(AppSession session, IDialogs dialogs, SecretClipboard clipboard, IProcessLauncher launcher, ConsoleViewModel console)
     {
         _session = session;
         _dialogs = dialogs;
@@ -38,20 +38,28 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var selectedNumber = Selected?.Archive.Number;
         Roots.Clear();
-        foreach (var node in ArchiveLocator.Locate(_session.Settings.Roots, _session.Archives))
+        var nodes = ArchiveLocator.Locate(_session.Settings.Roots, _session.Archives);
+        foreach (var node in nodes)
             Roots.Add(new RootItem(node));
+        // Numbers are global: whenever a location is visible, make sure new archives number past it.
+        var highest = ArchiveLocator.HighestNumberOnDisk(nodes);
+        if (highest > 0 && highest < ArchiveName.Max) _session.Vault.EnsureNextArchiveNumberAtLeast(highest + 1);
+        foreach (var node in nodes.Where(n => !n.Available))
+            _session.Log.Warn($"Archive location {node.Root} is not connected");
         if (selectedNumber is int n)
             Selected = Roots.SelectMany(r => r.Children).FirstOrDefault(c => c.Archive.Number == n);
         if (IsSearching) RunSearch();
     }
 
     /// <summary>Delay used before clearing a copied password (replaceable in tests).</summary>
-    public Func<TimeSpan, Task> ClipboardDelay { get; set; } = Task.Delay;
+    public Func<TimeSpan, Task> ClipboardDelay { get => _clipboard.Delay; set => _clipboard.Delay = value; }
 
     /// <summary>The most recent scheduled clipboard clear.</summary>
-    public Task? PendingClipboardClear { get; private set; }
+    public Task? PendingClipboardClear => _clipboard.Pending;
 
     private static bool CanAct(ArchiveItem? item) => item?.IsOk == true;
+
+    private static bool CanCopyPassword(ArchiveItem? item) => item?.Archive.Stored is not null;
 
     [RelayCommand(CanExecute = nameof(CanAct))]
     private void Extract(ArchiveItem? item)
@@ -81,10 +89,10 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
-    [RelayCommand(CanExecute = nameof(CanAct))]
+    [RelayCommand(CanExecute = nameof(CanCopyPassword))]
     private void CopyPassword(ArchiveItem? item)
     {
-        if (!CanAct(item)) return;
+        if (!CanCopyPassword(item)) return;
         var a = item!.Archive;
         Try(() =>
         {
@@ -93,11 +101,7 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
-    private void CopySecret(string secret)
-    {
-        _clipboard.SetText(secret);
-        PendingClipboardClear = ClipboardGuard.ClearLater(_clipboard, secret, ClipboardGuard.DefaultDelay, ClipboardDelay);
-    }
+    private void CopySecret(string secret) => _clipboard.Copy(secret);
 
     private void Try(Action action)
     {

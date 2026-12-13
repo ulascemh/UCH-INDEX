@@ -21,6 +21,18 @@ public sealed class WpfClipboard : IClipboard
         }
     }
 
+    public void SetSecret(string text)
+    {
+        var data = new DataObject();
+        data.SetText(text);
+        // Windows clipboard history / cloud clipboard / monitoring tools honour these formats.
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
+        data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
+        data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
+        try { Clipboard.SetDataObject(data, true); }
+        catch (System.Runtime.InteropServices.COMException) { }
+    }
+
     public string? GetText()
     {
         try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
@@ -38,7 +50,7 @@ public sealed class ProcessLauncher : IProcessLauncher
     }
 }
 
-public sealed class WpfDialogs(Func<Window?> owner, IClipboard clipboard) : IDialogs
+public sealed class WpfDialogs(Func<Window?> owner, SecretClipboard clipboard) : IDialogs
 {
     public string? PickFolder(string title)
     {

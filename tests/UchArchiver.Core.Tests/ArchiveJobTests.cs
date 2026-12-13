@@ -233,4 +233,13 @@ public sealed class ArchiveJobTests : IDisposable
         var next = await Job().RunAsync(Req() with { KnownRoots = [other.Path, _target.Path] }, null, CancellationToken.None);
         Assert.Equal(7, next.Number);
     }
+
+    [Fact]
+    public async Task Run_UnavailableKnownRoot_LogsWarning()
+    {
+        _src.File("a.txt", "a");
+        var offline = Path.Combine(Path.GetTempPath(), "uch-offline-" + Guid.NewGuid());
+        await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None);
+        Assert.Contains(_log.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.Contains(offline) && e.Message.Contains("not available"));
+    }
 }
