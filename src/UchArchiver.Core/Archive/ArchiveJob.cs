@@ -1,6 +1,7 @@
 using UchArchiver.Core.Crypto;
 using UchArchiver.Core.Hashing;
 using UchArchiver.Core.Logging;
+using UchArchiver.Core.Media;
 using UchArchiver.Core.Model;
 using UchArchiver.Core.Storage;
 
@@ -8,11 +9,18 @@ namespace UchArchiver.Core.Archive;
 
 public sealed record ArchiveRequest(string SourceFolder, string TargetRoot, ArchiveType Type, ArchiveFields Fields,
     IReadOnlySet<string>? ExcludedRelativePaths = null, long VolumeBytes = VolumePlanner.ChunkBytes, int CompressionLevel = 9,
-    IReadOnlyList<string>? KnownRoots = null);
+    IReadOnlyList<string>? KnownRoots = null, bool CheckDuplicates = false);
+
+/// <summary>
+/// The hashed files of a folder (manga covers and exclusions left out), the manga covers (cbz → image),
+/// and the files already stored in other archives.
+/// </summary>
+public sealed record ScanResult(IReadOnlyList<HashedFile> Files, IReadOnlyDictionary<string, string> Covers,
+    IReadOnlyList<DuplicateFile> Duplicates);
 
 public sealed record ArchiveResult(long ArchiveId, int Number, string Password, IReadOnlyList<string> VolumePaths);
 
-/// <summary>Stage is one of "Hashing", "Compressing", "Verifying", "Saving".</summary>
+/// <summary>Stage is one of "Hashing", "Reading media", "Compressing", "Verifying", "Saving".</summary>
 public sealed record JobProgress(string Stage, int Percent);
 
 public sealed class InsufficientSpaceException(long required, long available)
@@ -27,23 +35,74 @@ public sealed class InsufficientSpaceException(long required, long available)
 /// verify, then record in the vault. Partial volumes are removed on any failure or cancel.
 /// </summary>
 public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip sevenZip, ConsoleLog log,
-    Func<string, long>? freeSpaceProbe = null)
+    Func<string, long>? freeSpaceProbe = null, string? toolsDir = null)
 {
+    private readonly string _toolsDir = toolsDir ?? ToolPaths.ToolsDir();
+
     private readonly Func<string, long> _freeSpace = freeSpaceProbe
         ?? (root => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace);
 
-    public async Task<ArchiveResult> RunAsync(ArchiveRequest req, IProgress<JobProgress>? progress, CancellationToken ct)
+    /// <summary>
+    /// Hashes the folder. Manga covers are left out (they become thumbnails). Duplicates are looked up for media
+    /// archives, and for other types when <see cref="ArchiveRequest.CheckDuplicates"/> is set.
+    /// </summary>
+    public Task<ScanResult> ScanAsync(ArchiveRequest req, IProgress<JobProgress>? progress, CancellationToken ct) =>
+        ScanCoreAsync(req, progress, ct, findDuplicates: req.CheckDuplicates || req.Type is ArchiveType.Video or ArchiveType.Manga);
+
+    private async Task<ScanResult> ScanCoreAsync(ArchiveRequest req, IProgress<JobProgress>? progress, CancellationToken ct, bool findDuplicates)
+    {
+        if (!Directory.Exists(req.SourceFolder))
+            throw new DirectoryNotFoundException($"Source folder not found: {req.SourceFolder}");
+        var covers = req.Type == ArchiveType.Manga ? MangaScanner.FindCovers(req.SourceFolder) : new Dictionary<string, string>();
+        var excluded = new HashSet<string>(req.ExcludedRelativePaths ?? new HashSet<string>(), StringComparer.Ordinal);
+        excluded.UnionWith(covers.Values);
+
+        log.Info($"Hashing files in {req.SourceFolder}");
+        progress?.Report(new JobProgress("Hashing", 0));
+        var hashProgress = progress is null ? null : new InlineProgress<HashProgress>(p =>
+            progress.Report(new JobProgress("Hashing", p.BytesTotal == 0 ? 100 : (int)(p.BytesDone * 100 / p.BytesTotal))));
+        var files = await FolderHash.HashFolderAsync(req.SourceFolder, excluded, hashProgress, ct);
+        var duplicates = findDuplicates ? repo.FindDuplicates(files) : [];
+        if (duplicates.Count > 0) log.Warn($"{duplicates.Count:N0} file(s) are already in other archives");
+        return new ScanResult(files, covers, duplicates);
+    }
+
+    /// <summary>
+    /// Archives the folder. With a <paramref name="scan"/> from <see cref="ScanAsync"/>, its hashes are reused
+    /// (minus <see cref="ArchiveRequest.ExcludedRelativePaths"/>) after checking the files are unchanged in size.
+    /// </summary>
+    public async Task<ArchiveResult> RunAsync(ArchiveRequest req, IProgress<JobProgress>? progress, CancellationToken ct,
+        ScanResult? scan = null)
     {
         if (!Directory.Exists(req.SourceFolder))
             throw new DirectoryNotFoundException($"Source folder not found: {req.SourceFolder}");
         if (!Directory.Exists(req.TargetRoot))
             throw new DirectoryNotFoundException($"Target folder not found: {req.TargetRoot}");
 
-        log.Info($"Hashing files in {req.SourceFolder}");
-        progress?.Report(new JobProgress("Hashing", 0));
-        var hashProgress = progress is null ? null : new InlineProgress<HashProgress>(p =>
-            progress.Report(new JobProgress("Hashing", p.BytesTotal == 0 ? 100 : (int)(p.BytesDone * 100 / p.BytesTotal))));
-        var files = await FolderHash.HashFolderAsync(req.SourceFolder, req.ExcludedRelativePaths, hashProgress, ct);
+        IReadOnlyList<HashedFile> files;
+        if (scan is null)
+        {
+            scan = await ScanCoreAsync(req, progress, ct, findDuplicates: false);
+            files = scan.Files;
+        }
+        else
+        {
+            var excluded = req.ExcludedRelativePaths ?? new HashSet<string>();
+            files = scan.Files.Where(f => !excluded.Contains(f.RelativePath)).ToList();
+            if (files.Count == 0 && scan.Files.Count > 0)
+                throw new InvalidOperationException("Every file in this folder is already archived.");
+            foreach (var f in files)
+            {
+                var info = new FileInfo(Path.Combine(req.SourceFolder, f.RelativePath));
+                if (!info.Exists || info.Length != f.Size)
+                    throw new InvalidOperationException("The folder changed since it was scanned. Please try again.");
+            }
+        }
+
+        var thumbnails = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (req.Type is ArchiveType.Video or ArchiveType.Manga)
+            files = await ReadMediaAsync(req, files, scan.Covers, thumbnails, progress, ct);
+
         var password = Keyed.ArchivePassword(vault.Key, FolderHash.ContentHash(files));
         var totalBytes = files.Sum(f => f.Size);
         var emptyDirs = FolderHash.EmptyDirectories(req.SourceFolder);
@@ -83,7 +142,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             {
                 EmptyDirectories = emptyDirs,
             };
-            var id = repo.AddArchive(record, files, password);
+            var id = repo.AddArchive(record, files, password, thumbnails);
             committed = true;
             var result = new ArchiveResult(id, number, password, volumes);
             // The archive is recorded: a failing progress handler must not undo it.
@@ -98,6 +157,43 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             else log.Error($"Archive {baseName} failed: {ex.Message.Replace(password, "***", StringComparison.Ordinal)}");
             throw;
         }
+    }
+
+    private async Task<IReadOnlyList<HashedFile>> ReadMediaAsync(ArchiveRequest req, IReadOnlyList<HashedFile> files,
+        IReadOnlyDictionary<string, string> covers, Dictionary<string, byte[]> thumbnails, IProgress<JobProgress>? progress,
+        CancellationToken ct)
+    {
+        var ffmpeg = Path.Combine(_toolsDir, "ffmpeg.exe");
+        var ffprobe = Path.Combine(_toolsDir, "ffprobe.exe");
+        var result = new List<HashedFile>(files.Count);
+        progress?.Report(new JobProgress("Reading media", 0));
+        log.Info("Reading media information");
+        for (var i = 0; i < files.Count; i++)
+        {
+            var f = files[i];
+            var full = Path.Combine(req.SourceFolder, f.RelativePath);
+            try
+            {
+                if (req.Type == ArchiveType.Video && MediaDetector.IsVideo(f.RelativePath))
+                {
+                    var info = await VideoProbe.ProbeAsync(ffprobe, full, ct)
+                        ?? throw new InvalidDataException("no readable video stream");
+                    f = f with { Video = info };
+                    thumbnails[f.RelativePath] = await Thumbnails.VideoSheetAsync(ffmpeg, full, info.DurationSeconds, ct);
+                }
+                else if (req.Type == ArchiveType.Manga && covers.TryGetValue(f.RelativePath, out var cover))
+                {
+                    thumbnails[f.RelativePath] = await Thumbnails.CoverAsync(ffmpeg, Path.Combine(req.SourceFolder, cover), ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.Warn($"Could not read media info for {f.RelativePath}: {ex.Message}");
+            }
+            result.Add(f);
+            progress?.Report(new JobProgress("Reading media", (i + 1) * 100 / files.Count));
+        }
+        return result;
     }
 
     private static int HighestNumberOnDisk(IEnumerable<string> roots, ConsoleLog log)

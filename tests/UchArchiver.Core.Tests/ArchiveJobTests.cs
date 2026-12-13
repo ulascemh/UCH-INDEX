@@ -242,4 +242,76 @@ public sealed class ArchiveJobTests : IDisposable
         await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None);
         Assert.Contains(_log.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.Contains(offline) && e.Message.Contains("not available"));
     }
+
+    private async Task<string> ArchiveCopyOfAsync(string content)
+    {
+        using var other = new TempDir();
+        other.File("orig.bin", content);
+        var req = Req() with { SourceFolder = other.Path };
+        await Job().RunAsync(req, null, CancellationToken.None);
+        return content;
+    }
+
+    [Fact]
+    public async Task Scan_ResourceWithoutCheck_NoDuplicates()
+    {
+        await ArchiveCopyOfAsync("same");
+        _src.File("dup.bin", "same");
+        _src.File("new.bin", "new");
+        var scan = await Job().ScanAsync(Req() with { Type = ArchiveType.Resource }, null, CancellationToken.None);
+        Assert.Equal(2, scan.Files.Count);
+        Assert.Empty(scan.Duplicates);
+    }
+
+    [Fact]
+    public async Task Scan_ResourceWithCheck_FindsDuplicates()
+    {
+        await ArchiveCopyOfAsync("same");
+        _src.File("dup.bin", "same");
+        _src.File("new.bin", "new");
+        var scan = await Job().ScanAsync(Req() with { Type = ArchiveType.Resource, CheckDuplicates = true }, null, CancellationToken.None);
+        var dup = Assert.Single(scan.Duplicates);
+        Assert.Equal("dup.bin", dup.File.RelativePath);
+        Assert.Equal([1], dup.ArchiveNumbers);
+    }
+
+    [Fact]
+    public async Task Run_WithScan_DoesNotRehash_AndRespectsExclusions()
+    {
+        _src.File("dup.bin", "same");
+        _src.File("new.bin", "new");
+        var scan = await Job().ScanAsync(Req(), null, CancellationToken.None);
+        var stages = new List<string>();
+        var result = await Job().RunAsync(Req(exclude: new HashSet<string> { "dup.bin" }),
+            new SyncProgress<JobProgress>(p => stages.Add(p.Stage)), CancellationToken.None, scan);
+        Assert.DoesNotContain("Hashing", stages);
+        var stored = Assert.Single(_repo.LoadAll());
+        Assert.Equal(["new.bin"], stored.Files.Select(f => f.File.RelativePath));
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.DoesNotContain("dup.bin", listing);
+    }
+
+    [Fact]
+    public async Task Run_WithStaleScan_Refuses()
+    {
+        _src.File("a.bin", "a");
+        var gone = _src.File("b.bin", "b");
+        var scan = await Job().ScanAsync(Req(), null, CancellationToken.None);
+        File.Delete(gone);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Job().RunAsync(Req(), null, CancellationToken.None, scan));
+        Assert.Equal("The folder changed since it was scanned. Please try again.", ex.Message);
+        Assert.Empty(TargetFiles());
+        Assert.Empty(_repo.LoadAll());
+    }
+
+    [Fact]
+    public async Task Run_AllExcluded_Refuses()
+    {
+        _src.File("a.bin", "a");
+        var scan = await Job().ScanAsync(Req(), null, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Job().RunAsync(Req(exclude: new HashSet<string> { "a.bin" }), null, CancellationToken.None, scan));
+        Assert.Equal("Every file in this folder is already archived.", ex.Message);
+        Assert.Empty(TargetFiles());
+    }
 }
