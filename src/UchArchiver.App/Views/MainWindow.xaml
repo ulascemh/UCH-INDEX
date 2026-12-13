@@ -2,10 +2,12 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:UchArchiver.App.ViewModels"
+        xmlns:views="clr-namespace:UchArchiver.App.Views"
         Title="UCH Archiver" Width="1280" Height="820" MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <views:BytesToImageConverter x:Key="BytesToImage" />
         <DataTemplate x:Key="DetailsTemplate" DataType="{x:Type vm:ArchiveDetails}">
             <StackPanel Margin="0,0,0,18">
                 <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10" TextWrapping="Wrap" />
@@ -20,6 +22,18 @@
                                 <TextBlock Text="{Binding Key}" Opacity="0.7" />
                                 <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
                             </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding Media}" Margin="0,12,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,16">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Info}" Opacity="0.75" Margin="0,2,0,6" />
+                                <Image Source="{Binding Thumbnail, Converter={StaticResource BytesToImage}}" MaxWidth="640"
+                                       HorizontalAlignment="Left" Stretch="Uniform" />
+                            </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

@@ -119,7 +119,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedChanged(ArchiveItem? value)
     {
         Details = value is null ? null
-            : value.Archive.Stored is { } s ? ArchiveDetails.From(s, value.Archive)
+            : value.Archive.Stored is { } s ? ArchiveDetails.From(s, value.Archive, _session.Repo.LoadThumbnail)
             : ArchiveDetails.Unknown(value.Archive);
     }
 

@@ -15,8 +15,13 @@ public static class Format
             value /= 1024;
             unit++;
         }
-        return unit == 0
-            ? $"{bytes} B"
-            : $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {Units[unit]}";
+        return unit == 0 ? $"{bytes} B" : $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {Units[unit]}";
+    }
+
+    /// <summary>"hh:mm:ss"; hours may exceed 24.</summary>
+    public static string Duration(double seconds)
+    {
+        var total = (long)Math.Max(0, seconds);
+        return $"{total / 3600:00}:{total % 3600 / 60:00}:{total % 60:00}";
     }
 }

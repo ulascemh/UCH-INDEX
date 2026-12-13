@@ -29,13 +29,42 @@ public sealed class ArchiveItem(LocatedArchive archive)
     }
 }
 
+/// <summary>One file of a video or manga archive, with its metadata and (lazily decrypted) thumbnail.</summary>
+public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumbnail)
+{
+    private byte[]? _thumbnail;
+    private bool _loaded;
+
+    public string Name { get; } = file.File.RelativePath;
+
+    public string Info { get; } = file.File.Video is { } v
+        ? string.Join(" · ", Format.Bytes(file.File.Size), Format.Duration(v.DurationSeconds), $"{v.Width}×{v.Height}", v.AspectRatio,
+            $"{v.FrameRate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} fps")
+        : Format.Bytes(file.File.Size);
+
+    public byte[]? Thumbnail
+    {
+        get
+        {
+            if (!_loaded && file.HasThumbnail) _thumbnail = loadThumbnail(file.Id);
+            _loaded = true;
+            return _thumbnail;
+        }
+    }
+}
+
 /// <summary>What the center panel shows for one archive.</summary>
 public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<string, string>> Lines, IReadOnlyList<string> Files,
     LocatedArchive? Located)
 {
     public const int MaxFiles = 500;
+    public const int MaxMedia = 50;
 
-    public static ArchiveDetails From(StoredArchive s, LocatedArchive? located)
+    /// <summary>Video/manga files with metadata and thumbnails; empty for other archives and search results.</summary>
+    public IReadOnlyList<MediaFileItem> Media { get; init; } = [];
+
+    /// <param name="loadThumbnail">Thumbnail loader by file id; null leaves <see cref="Media"/> empty.</param>
+    public static ArchiveDetails From(StoredArchive s, LocatedArchive? located, Func<long, byte[]?>? loadThumbnail = null)
     {
         var r = s.Record;
         var f = r.Fields;
@@ -56,8 +85,12 @@ public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<str
         Add("Tags", string.Join(", ", f.Tags));
         Add("Description", f.Description);
         lines.Add(new("Files", s.Files.Count.ToString("N0")));
+        var isMedia = r.Type is ArchiveType.Video or ArchiveType.Manga && loadThumbnail is not null;
         return new ArchiveDetails($"{ArchiveName.Base(r.Number)} · {ArchiveItem.Title(s)}", lines,
-            s.Files.Take(MaxFiles).Select(x => x.File.RelativePath).ToList(), located);
+            isMedia ? [] : s.Files.Take(MaxFiles).Select(x => x.File.RelativePath).ToList(), located)
+        {
+            Media = isMedia ? s.Files.Take(MaxMedia).Select(x => new MediaFileItem(x, loadThumbnail!)).ToList() : [],
+        };
     }
 
     public static ArchiveDetails Unknown(LocatedArchive a) =>

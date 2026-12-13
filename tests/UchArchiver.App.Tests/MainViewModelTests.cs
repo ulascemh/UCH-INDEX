@@ -2,6 +2,7 @@ using UchArchiver.App.Services;
 using UchArchiver.App.ViewModels;
 using UchArchiver.Core.Crypto;
 using UchArchiver.Core.Logging;
+using UchArchiver.Core.Archive;
 using UchArchiver.Core.Model;
 using UchArchiver.Core.Storage;
 using UchArchiver.Core.Tests;
@@ -250,5 +251,72 @@ public sealed class MainViewModelTests : IDisposable
         _ = Vm();
         // Root holds 00001.001 and 00009.001: the next archive must not reuse any of them.
         Assert.Equal(10, _session.Vault.ReserveArchiveNumber());
+    }
+
+    private void AddVideoArchive(int number)
+    {
+        var hash = new byte[32];
+        hash[0] = (byte)number;
+        _session.Repo.AddArchive(
+            new ArchiveRecord(number, ArchiveType.Video, _root.Path, 1288490189, 1, DateTimeOffset.Now, new ArchiveFields { Name = "Holiday", Tags = ["beach"] }),
+            [
+                new HashedFile("movie.mp4", 1288490189, hash) { Video = new VideoInfo(5530, 29.97, 1920, 1080, "16:9") },
+                new HashedFile("readme.txt", 10, new byte[32]),
+            ],
+            "pw", new Dictionary<string, byte[]> { ["movie.mp4"] = [0xFF, 0xD8, 1] });
+        _root.File(ArchiveName.FirstVolume(number), "x");
+        _session.Reload();
+    }
+
+    [Fact]
+    public void Details_VideoArchive_ListsMediaWithInfo()
+    {
+        AddVideoArchive(3);
+        var vm = Vm();
+        vm.Selected = vm.Roots[0].Children.Single(c => c.Archive.Number == 3);
+        var media = vm.Details!.Media;
+        Assert.Equal(["movie.mp4", "readme.txt"], media.Select(m => m.Name));
+        Assert.Equal("1.2 GB · 01:32:10 · 1920×1080 · 16:9 · 29.97 fps", media[0].Info);
+        Assert.Equal("10 B", media[1].Info);
+        Assert.Equal([0xFF, 0xD8, 1], media[0].Thumbnail);
+        Assert.Null(media[1].Thumbnail);
+    }
+
+    [Fact]
+    public void Details_ResourceArchive_HasNoMedia()
+    {
+        var vm = Vm();
+        vm.Selected = Ok(vm);
+        Assert.Empty(vm.Details!.Media);
+    }
+
+    [Fact]
+    public void Details_Thumbnail_LoadedLazilyOnce()
+    {
+        AddVideoArchive(3);
+        var stored = _session.Archives.Single(a => a.Record.Number == 3);
+        var calls = 0;
+        var details = ArchiveDetails.From(stored, null, id => { calls++; return [1]; });
+        Assert.Equal(0, calls);
+        _ = details.Media[0].Thumbnail;
+        _ = details.Media[0].Thumbnail;
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void SearchResults_HaveNoMedia()
+    {
+        AddVideoArchive(3);
+        var vm = Vm();
+        vm.SearchText = "holiday";
+        Assert.Empty(Assert.Single(vm.SearchResults).Media);
+    }
+
+    [Fact]
+    public void Format_Duration()
+    {
+        Assert.Equal("00:00:10", Format.Duration(10));
+        Assert.Equal("01:32:10", Format.Duration(5530.4));
+        Assert.Equal("26:00:00", Format.Duration(93600));
     }
 }
