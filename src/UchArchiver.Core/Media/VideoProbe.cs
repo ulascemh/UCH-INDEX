@@ -17,7 +17,7 @@ public static class VideoProbe
         {
             json = await FfmpegRunner.RunAsync(ffprobeExe,
                 ["-v", "error", "-select_streams", "v:0",
-                 "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,display_aspect_ratio:format=duration",
+                 "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,display_aspect_ratio,duration:format=duration",
                  "-of", "json", file], Timeout, ct);
         }
         catch (InvalidOperationException)
@@ -36,8 +36,10 @@ public static class VideoProbe
         if (fps == 0) fps = ParseRate(Str(s, "r_frame_rate"));
         var dar = Str(s, "display_aspect_ratio");
         var aspect = string.IsNullOrEmpty(dar) || dar == "0:1" || dar == "N/A" ? ReduceAspect(width, height) : dar;
-        var duration = doc.RootElement.TryGetProperty("format", out var fmt)
-            && double.TryParse(Str(fmt, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
+        // The video stream's own duration; the container's can be longer (e.g. audio outlasting the picture).
+        var duration = double.TryParse(Str(s, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var sd) && sd > 0 ? sd
+            : doc.RootElement.TryGetProperty("format", out var fmt)
+              && double.TryParse(Str(fmt, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
         return new VideoInfo(duration, fps, width, height, aspect);
     }
 

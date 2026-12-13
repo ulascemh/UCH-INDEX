@@ -16,6 +16,12 @@ public partial class UnlockWindow : Window
         Loaded += (_, _) => PasswordBox.Focus();
     }
 
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_vm.CanClose) e.Cancel = true;
+        base.OnClosing(e);
+    }
+
     private void OnPasswordChanged(object sender, RoutedEventArgs e) => _vm.Password = PasswordBox.Password;
 
     private void OnConfirmChanged(object sender, RoutedEventArgs e) => _vm.Confirm = ConfirmBox.Password;

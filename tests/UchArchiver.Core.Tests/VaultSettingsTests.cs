@@ -48,6 +48,11 @@ public class VaultSettingsTests
     [InlineData("", false)]
     [InlineData(@"E:\", true)]
     [InlineData(@"G:\My Drive\ARCHIVES", true)]
+    [InlineData(@"\\localhost\C$\x", false)]
+    [InlineData(@"\\server\share", false)]
+    [InlineData(@"\\?\C:\x", false)]
+    [InlineData(@"\\.\C:\x", false)]
+    [InlineData(@"\\?\E:\x", false)]
     public void IsAllowedRoot(string path, bool expected) => Assert.Equal(expected, VaultSettings.IsAllowedRoot(path));
 
     [Fact]

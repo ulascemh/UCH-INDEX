@@ -369,4 +369,15 @@ public sealed class MainViewModelTests : IDisposable
         Assert.True(vm.Roots[1].Children[0].CanCopyPassword);
         Assert.False(vm.Roots[0].Children.Single(c => c.Archive.Number == 9).CanCopyPassword);
     }
+
+    [Fact]
+    public void Details_ManyMediaFiles_NotesHowManyShown()
+    {
+        var files = Enumerable.Range(0, 51).Select(i => { var h = new byte[32]; h[0] = (byte)i; h[1] = 9; return new HashedFile($"v{i:00}.mp4", 1, h); }).ToList();
+        _session.Repo.AddArchive(new ArchiveRecord(4, ArchiveType.Video, _root.Path, 51, 1, DateTimeOffset.Now, new ArchiveFields { Name = "Many" }), files, "pw");
+        _session.Reload();
+        var details = ArchiveDetails.From(_session.Archives.Single(a => a.Record.Number == 4), null, _ => null);
+        Assert.Equal(50, details.Media.Count);
+        Assert.Contains(new KeyValuePair<string, string>("Shown", "First 50 of 51 files"), details.Lines);
+    }
 }

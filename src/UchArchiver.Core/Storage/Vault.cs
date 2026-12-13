@@ -51,6 +51,7 @@ public sealed class Vault : IDisposable
                 CREATE INDEX ix_files_fp ON files(fp);
                 CREATE INDEX ix_files_archive ON files(archive_id);
                 CREATE TABLE thumbs(id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, blob_enc BLOB NOT NULL);
+                CREATE INDEX ix_thumbs_file ON thumbs(file_id);
                 CREATE TABLE trees(archive_id INTEGER PRIMARY KEY, blob_enc BLOB NOT NULL);
                 CREATE TABLE vocab(id INTEGER PRIMARY KEY, blob_enc BLOB NOT NULL);
                 """);
@@ -89,6 +90,12 @@ public sealed class Vault : IDisposable
             catch (CryptographicException)
             {
                 throw new WrongPasswordException();
+            }
+            using (var cmd = conn.CreateCommand())
+            {
+                // Added after the first release: vaults created earlier get it on open.
+                cmd.CommandText = "CREATE INDEX IF NOT EXISTS ix_thumbs_file ON thumbs(file_id);";
+                cmd.ExecuteNonQuery();
             }
             return new Vault(conn, key);
         }

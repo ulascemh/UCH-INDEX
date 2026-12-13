@@ -30,6 +30,7 @@ public sealed partial class ChangePasswordViewModel(AppSession session, KdfParam
         {
             string current = Current, next = New;
             await Task.Run(() => session.ChangePassword(current, next, kdf));
+            IsBusy = false;   // the window closes on success and refuses to close while busy
             Changed?.Invoke();
         }
         catch (WrongPasswordException)

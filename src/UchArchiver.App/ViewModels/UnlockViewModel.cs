@@ -32,7 +32,10 @@ public sealed partial class UnlockViewModel : ObservableObject
     [ObservableProperty] private string _password = "";
     [ObservableProperty] private string _confirm = "";
     [ObservableProperty] private string? _error;
-    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanClose))] private bool _isBusy;
+
+    /// <summary>Closing while the vault is being created or unlocked could leave a half-written vault.</summary>
+    public bool CanClose => !IsBusy;
 
     [RelayCommand]
     private async Task SubmitAsync()
@@ -62,6 +65,7 @@ public sealed partial class UnlockViewModel : ObservableObject
             }
             Password = "";
             Confirm = "";
+            IsBusy = false;   // the window closes on success and refuses to close while busy
             Succeeded?.Invoke();
         }
         catch (WrongPasswordException)

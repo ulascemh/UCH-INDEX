@@ -66,4 +66,14 @@ public sealed class ChangePasswordViewModelTests : IDisposable
         using var reopened = new AppSession(_base.Path, new ConsoleLog());
         reopened.Unlock("password-2");
     }
+
+    [Fact]
+    public async Task Changed_RaisedAfterBusyCleared()
+    {
+        var vm = Vm("password1", "password-2", "password-2");
+        bool? busyAtChanged = null;
+        vm.Changed += () => busyAtChanged = vm.IsBusy;
+        await vm.ChangeCommand.ExecuteAsync(null);
+        Assert.False(busyAtChanged);
+    }
 }

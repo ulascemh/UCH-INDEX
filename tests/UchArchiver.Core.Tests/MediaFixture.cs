@@ -13,6 +13,9 @@ public sealed class MediaFixture : IDisposable
         Clip = Path.Combine(_dir.Path, "clip.mp4");
         Cover = Path.Combine(_dir.Path, "cover.png");
         Anamorphic = Path.Combine(_dir.Path, "dvd.mp4");
+        LongAudio = Path.Combine(_dir.Path, "longaudio.mp4");
+        Ffmpeg(["-f", "lavfi", "-i", "testsrc=duration=2:size=160x120:rate=25", "-f", "lavfi", "-i", "sine=duration=6",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", LongAudio]);
         Ffmpeg(["-f", "lavfi", "-i", "testsrc=duration=4:size=720x480:rate=25", "-vf", "setsar=32/27", "-pix_fmt", "yuv420p", Anamorphic]);
         Ffmpeg(["-f", "lavfi", "-i", "testsrc=duration=10:size=320x240:rate=25", "-pix_fmt", "yuv420p", Clip]);
         Ffmpeg(["-f", "lavfi", "-i", "color=red:size=800x1200", "-frames:v", "1", Cover]);
@@ -20,6 +23,9 @@ public sealed class MediaFixture : IDisposable
 
     public string Clip { get; }
     public string Cover { get; }
+
+    /// <summary>2 s of video, 6 s of audio.</summary>
+    public string LongAudio { get; }
 
     /// <summary>720x480 with SAR 32:27: displays as 16:9.</summary>
     public string Anamorphic { get; }

@@ -114,4 +114,20 @@ public class VaultTests
         using var copy = Vault.Open(backup, "pw");
         Assert.Equal(3, Assert.Single(new VaultRepository(copy).LoadAll()).Record.Number);
     }
+
+    [Fact]
+    public void Open_AddsThumbnailIndex()
+    {
+        using var t = new TempDir();
+        using (var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast))
+        using (var cmd = v.Connection.CreateCommand())
+        {
+            cmd.CommandText = "DROP INDEX IF EXISTS ix_thumbs_file;";
+            cmd.ExecuteNonQuery();
+        }
+        using var reopened = Vault.Open(DbPath(t), "pw");
+        using var q = reopened.Connection.CreateCommand();
+        q.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_thumbs_file';";
+        Assert.Equal(1L, (long)q.ExecuteScalar()!);
+    }
 }

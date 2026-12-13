@@ -106,6 +106,7 @@ public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<str
         Add("Description", f.Description);
         lines.Add(new("Files", s.Files.Count.ToString("N0")));
         var isMedia = r.Type is ArchiveType.Video or ArchiveType.Manga && loadThumbnail is not null;
+        if (isMedia && s.Files.Count > MaxMedia) lines.Add(new("Shown", $"First {MaxMedia} of {s.Files.Count:N0} files"));
         return new ArchiveDetails($"{ArchiveName.Base(r.Number)} · {ArchiveItem.Title(s)}", lines,
             isMedia ? [] : s.Files.Take(MaxFiles).Select(x => x.File.RelativePath).ToList(), located)
         {

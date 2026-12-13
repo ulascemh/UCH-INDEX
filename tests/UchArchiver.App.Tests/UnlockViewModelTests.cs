@@ -91,4 +91,23 @@ public sealed class UnlockViewModelTests : IDisposable
         await vm.SubmitCommand.ExecuteAsync(null);
         Assert.False(vm.IsBusy);
     }
+
+    [Fact]
+    public void CanClose_FalseWhileBusy()
+    {
+        var vm = new UnlockViewModel(_session, KdfParams.Fast);
+        Assert.True(vm.CanClose);
+        vm.IsBusy = true;
+        Assert.False(vm.CanClose);
+    }
+
+    [Fact]
+    public async Task Succeeded_RaisedWhenWindowMayClose()
+    {
+        var vm = new UnlockViewModel(_session, KdfParams.Fast) { Password = "password1", Confirm = "password1" };
+        bool? canCloseAtSuccess = null;
+        vm.Succeeded += () => canCloseAtSuccess = vm.CanClose;
+        await vm.SubmitCommand.ExecuteAsync(null);
+        Assert.True(canCloseAtSuccess);
+    }
 }

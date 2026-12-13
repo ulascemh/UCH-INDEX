@@ -88,4 +88,11 @@ public sealed class MediaTests(MediaFixture media) : IClassFixture<MediaFixture>
         // 16:9 tiles of 320x180, 4 columns x 6 rows.
         Assert.Equal((1280, 1080), MediaFixture.Size(_t.File("dvd.jpg", jpeg)));
     }
+
+    [Fact]
+    public async Task Probe_PrefersVideoStreamDuration()
+    {
+        var info = await VideoProbe.ProbeAsync(ToolPaths.FfprobeExe(), media.LongAudio, CancellationToken.None);
+        Assert.InRange(info!.DurationSeconds, 1.9, 2.2);
+    }
 }
