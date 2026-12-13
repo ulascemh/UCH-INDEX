@@ -15,6 +15,26 @@ public sealed partial class SettingsViewModel(AppSession session, IDialogs dialo
 
     public ObservableCollection<string> Roots { get; } = new(session.Settings.Roots);
 
+    [ObservableProperty] private string? _backupFolder = session.Settings.BackupFolder;
+
+    [RelayCommand]
+    private void ChooseBackupFolder()
+    {
+        var folder = dialogs.PickFolder("Choose a folder for vault backups");
+        if (folder is not null) BackupFolder = folder;
+    }
+
+    [RelayCommand]
+    private void ClearBackupFolder() => BackupFolder = null;
+
+    [RelayCommand]
+    private void BackupNow()
+    {
+        Persist();
+        if (!session.Backup())
+            dialogs.Error(BackupFolder is null ? "Choose a backup folder first." : "The backup failed. See the console for details.");
+    }
+
     [RelayCommand]
     private void AddRoot()
     {
@@ -38,9 +58,12 @@ public sealed partial class SettingsViewModel(AppSession session, IDialogs dialo
     [RelayCommand]
     private void Save()
     {
-        session.SaveSettings(new VaultSettings { Roots = Roots.ToList() });
+        Persist();
+        session.Backup();
         Saved?.Invoke();
     }
+
+    private void Persist() => session.SaveSettings(session.Settings with { Roots = Roots.ToList(), BackupFolder = BackupFolder });
 
     private static bool Same(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);

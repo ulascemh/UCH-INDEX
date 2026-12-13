@@ -63,4 +63,36 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Contains(@"K:\Archive", _session.Settings.Roots);
         Assert.Contains(@"K:\Archive", _session.Vault.LoadSettings()!.Roots);
     }
+
+    [Fact]
+    public void BackupFolder_ChooseSaveClear()
+    {
+        using var dest = new TempDir();
+        var vm = new SettingsViewModel(_session, _dialogs);
+        Assert.Null(vm.BackupFolder);
+        _dialogs.FolderToPick = dest.Path;
+        vm.ChooseBackupFolderCommand.Execute(null);
+        vm.SaveCommand.Execute(null);
+        Assert.Equal(dest.Path, _session.Settings.BackupFolder);
+        Assert.Equal(VaultSettings.DefaultRoots, _session.Settings.Roots);
+        // Saving settings also refreshes the backup.
+        Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
+
+        var again = new SettingsViewModel(_session, _dialogs);
+        Assert.Equal(dest.Path, again.BackupFolder);
+        again.ClearBackupFolderCommand.Execute(null);
+        again.SaveCommand.Execute(null);
+        Assert.Null(_session.Settings.BackupFolder);
+    }
+
+    [Fact]
+    public void BackupNow_SavesAndBacksUp()
+    {
+        using var dest = new TempDir();
+        var vm = new SettingsViewModel(_session, _dialogs) { BackupFolder = dest.Path };
+        vm.BackupNowCommand.Execute(null);
+        Assert.Equal(dest.Path, _session.Settings.BackupFolder);
+        Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
+        Assert.Empty(_dialogs.Errors);
+    }
 }

@@ -50,6 +50,32 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     {
         Vault.ChangePassword(current, next, p ?? KdfParams.Default);
         Log.Info("Master password changed");
+        Backup();
+    }
+
+    public const string BackupFileName = "UchArchiver-vault-backup.db";
+
+    /// <summary>
+    /// Copies the vault into the backup folder from Settings. Returns false when no folder is set or the
+    /// backup failed (logged as a warning); never throws.
+    /// </summary>
+    public bool Backup()
+    {
+        var folder = Settings.BackupFolder;
+        if (string.IsNullOrWhiteSpace(folder)) return false;
+        var file = Path.Combine(folder, BackupFileName);
+        try
+        {
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException($"Folder not found: {folder}");
+            Vault.BackupTo(file);
+            Log.Info($"Vault backed up to {file}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Vault backup failed: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>Reloads archives, vocabulary and settings from the vault and rebuilds the search index.</summary>

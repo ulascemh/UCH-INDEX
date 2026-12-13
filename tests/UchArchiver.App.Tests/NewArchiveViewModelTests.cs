@@ -326,4 +326,15 @@ public sealed class NewArchiveViewModelTests : IDisposable
         await vm.CreateCommand.ExecuteAsync(null);
         Assert.Equal("Second", Assert.Single(_session.Archives).Record.Fields.Name);
     }
+
+    [Fact]
+    public async Task NewArchive_TriggersBackup()
+    {
+        using var dest = new TempDir();
+        _session.SaveSettings(_session.Settings with { BackupFolder = dest.Path });
+        var vm = await PickAsync(_src.Path, WizardType.Resource);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Empty(_dialogs.Errors);
+        Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
+    }
 }

@@ -74,4 +74,45 @@ public class AppSessionTests
         Assert.Single(s.Archives);
         Assert.Single(s.Index.Search("late"));
     }
+
+    private static AppSession NewSession(TempDir dir)
+    {
+        var s = new AppSession(dir.Path, new ConsoleLog());
+        s.CreateVault("password1", KdfParams.Fast);
+        return s;
+    }
+
+    [Fact]
+    public void Backup_NoFolder_ReturnsFalse()
+    {
+        using var dir = new TempDir();
+        using var s = NewSession(dir);
+        Assert.False(s.Backup());
+    }
+
+    [Fact]
+    public void Backup_MissingFolder_Warns()
+    {
+        using var dir = new TempDir();
+        using var s = NewSession(dir);
+        s.SaveSettings(s.Settings with { BackupFolder = Path.Combine(dir.Path, "gone") });
+        Assert.False(s.Backup());
+        Assert.Contains(s.Log.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.StartsWith("Vault backup failed"));
+    }
+
+    [Fact]
+    public void Backup_WritesCopy_AndChangePasswordBacksUp()
+    {
+        using var dir = new TempDir();
+        using var dest = new TempDir();
+        using var s = NewSession(dir);
+        s.SaveSettings(s.Settings with { BackupFolder = dest.Path });
+        var file = Path.Combine(dest.Path, AppSession.BackupFileName);
+        Assert.True(s.Backup());
+        Assert.True(File.Exists(file));
+        File.Delete(file);
+        s.ChangePassword("password1", "password-2", KdfParams.Fast);
+        Assert.True(File.Exists(file));
+        Assert.Contains(s.Log.Snapshot(), e => e.Message == $"Vault backed up to {file}");
+    }
 }

@@ -211,6 +211,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
             var result = await Task.Run(() => job.RunAsync(request, progress, token, scan), token);
             _session.Reload();
             _created = true;
+            _session.Backup();
             if (decision is { RecycleExcluded: true }) RecycleExcluded(request.SourceFolder, decision.Excluded);
             IsBusy = false;
             _dialogs.ShowPassword(result.Number, result.Password);

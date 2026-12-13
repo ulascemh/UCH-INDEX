@@ -1,7 +1,7 @@
 <Window x:Class="UchArchiver.App.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Settings" Width="560" Height="420"
+        Title="Settings" Width="600" Height="560"
         WindowStartupLocation="CenterOwner">
     <DockPanel Margin="24">
         <TextBlock DockPanel.Dock="Top" Text="Archive locations" FontSize="20" FontWeight="SemiBold" />
@@ -14,6 +14,29 @@
                 <Button Content="Save" Command="{Binding SaveCommand}" MinWidth="100" Style="{DynamicResource AccentButtonStyle}" />
             </StackPanel>
         </DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,18,0,0">
+            <TextBlock Text="Vault backup" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Margin="0,6,0,8" TextWrapping="Wrap" Opacity="0.8"
+                       Text="A copy of the vault (still encrypted with your master password) is written here after each new archive, after saving settings and after a password change." />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Back up now" Command="{Binding BackupNowCommand}" MinWidth="110" Margin="8,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Clear" Command="{Binding ClearBackupFolderCommand}" MinWidth="70" Margin="8,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Choose…" Command="{Binding ChooseBackupFolderCommand}" MinWidth="90" Margin="8,0,0,0" />
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{Binding BackupFolder}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding BackupFolder}" Value="{x:Null}">
+                                    <Setter Property="Text" Value="No backup folder" />
+                                    <Setter Property="Opacity" Value="0.6" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
+        </StackPanel>
         <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0">
             <Button Content="Add…" Command="{Binding AddRootCommand}" MinWidth="100" Margin="0,0,0,8" />
             <Button Content="Remove" Command="{Binding RemoveRootCommand}" CommandParameter="{Binding SelectedItem, ElementName=RootList}" MinWidth="100" />

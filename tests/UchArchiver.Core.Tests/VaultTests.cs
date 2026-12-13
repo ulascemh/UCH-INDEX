@@ -96,4 +96,22 @@ public class VaultTests
         v.EnsureNextArchiveNumberAtLeast(5);
         Assert.Equal(702, v.ReserveArchiveNumber());
     }
+
+    [Fact]
+    public void BackupTo_CreatesOpenableCopy_ReplacingOldOne()
+    {
+        using var t = new TempDir();
+        using var dest = new TempDir();
+        var backup = Path.Combine(dest.Path, "backup.db");
+        File.WriteAllText(backup, "old backup");
+        using (var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast))
+        {
+            new VaultRepository(v).AddArchive(VaultRepositoryTests.Rec(3), [VaultRepositoryTests.File("a.mp4", "a")], "p3");
+            v.BackupTo(backup);
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Assert.False(File.Exists(backup + ".tmp"));
+        using var copy = Vault.Open(backup, "pw");
+        Assert.Equal(3, Assert.Single(new VaultRepository(copy).LoadAll()).Record.Number);
+    }
 }

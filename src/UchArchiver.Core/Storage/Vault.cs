@@ -155,6 +155,22 @@ public sealed class Vault : IDisposable
     }
 
     /// <summary>
+    /// Writes a consistent copy of the vault (still encrypted with the same master password) to
+    /// <paramref name="file"/>, replacing any previous copy only once the new one is complete.
+    /// </summary>
+    public void BackupTo(string file)
+    {
+        var tmp = file + ".tmp";
+        lock (Gate)
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+            using (var dest = OpenConnection(tmp, SqliteOpenMode.ReadWriteCreate))
+                Connection.BackupDatabase(dest);
+        }
+        File.Move(tmp, file, overwrite: true);
+    }
+
+    /// <summary>
     /// Changes the master password: re-encrypts every encrypted value with a key derived from the new password
     /// (new salt) and recomputes duplicate fingerprints, all in one transaction. On any failure nothing changes.
     /// </summary>
