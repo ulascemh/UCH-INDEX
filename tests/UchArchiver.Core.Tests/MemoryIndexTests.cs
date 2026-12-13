@@ -44,4 +44,31 @@ public class MemoryIndexTests
         Assert.Equal([9], Numbers(idx.Search("sci fi")));
         Assert.Equal(["Sci-Fi"], idx.Suggest(VocabKinds.Tag, "sci"));
     }
+
+    private static readonly StoredArchive AnnActor = A(10, 20, new ArchiveFields { Actors = ["Ann Lee"] }, "a.mp4");
+    private static readonly StoredArchive AnnTag = A(11, 21, new ArchiveFields { Tags = ["annual"], Name = "foo bar" }, "b.mp4");
+    private static readonly StoredArchive Trees = new(12, VaultRepositoryTests.Rec(22, new ArchiveFields { Name = "Forest" }) with { Type = ArchiveType.Resource },
+        [new StoredFile(1, VaultRepositoryTests.File("trees/oak.png", "1")), new StoredFile(2, VaultRepositoryTests.File("rock.png", "2")),
+         new StoredFile(3, VaultRepositoryTests.File("trees/oak_bark.jpg", "3"))]);
+
+    private static MemoryIndex Fields() => MemoryIndex.Build([AnnActor, AnnTag, Trees], []);
+
+    [Fact] public void Search_FieldActor_OnlyMatchesActors() => Assert.Equal([20], Numbers(Fields().Search("actor:ann")));
+    [Fact] public void Search_FieldTag() => Assert.Equal([21], Numbers(Fields().Search("tag:ann")));
+    [Fact] public void Search_QuotedValue() => Assert.Equal([20], Numbers(Fields().Search("actor:\"ann lee\"")));
+    [Fact] public void Search_QuotedValue_AllWordsRequired() => Assert.Empty(Fields().Search("actor:\"ann zed\""));
+    [Fact] public void Search_TypeField() => Assert.Equal([22], Numbers(Fields().Search("type:resource")));
+    [Fact] public void Search_FieldAndPlainCombined() => Assert.Equal([22], Numbers(Fields().Search("file:oak forest")));
+    [Fact] public void Search_UnknownField_IsPlainText() => Assert.Equal([21], Numbers(Fields().Search("foo:bar")));
+    [Fact] public void Search_EmptyFieldValue_Ignored() => Assert.Equal([22, 21, 20], Numbers(Fields().Search("actor:")));
+
+    [Fact]
+    public void ParseQuery_SplitsFieldsAndQuotes() =>
+        Assert.Equal([("actor", "ann"), ("actor", "lee"), ("", "drama"), ("", "foo"), ("", "bar")],
+            MemoryIndex.ParseQuery("actor:\"Ann Lee\" drama foo:bar"));
+
+    [Fact] public void MatchingFiles_PlainWords() => Assert.Equal(["trees/oak.png", "trees/oak_bark.jpg"], MemoryIndex.MatchingFiles(Trees, "oak"));
+    [Fact] public void MatchingFiles_FileField() => Assert.Equal(["trees/oak_bark.jpg"], MemoryIndex.MatchingFiles(Trees, "file:bark"));
+    [Fact] public void MatchingFiles_Max() => Assert.Single(MemoryIndex.MatchingFiles(Trees, "png jpg", max: 1));
+    [Fact] public void MatchingFiles_NoFileTerms_Empty() => Assert.Empty(MemoryIndex.MatchingFiles(Trees, "name:forest"));
 }

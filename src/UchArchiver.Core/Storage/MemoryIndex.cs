@@ -28,9 +28,58 @@ public sealed class MemoryIndex
         AddVocab(newVocab);
     }
 
+    /// <summary>Fields usable as <c>field:value</c> in a query.</summary>
+    public static IReadOnlySet<string> SearchFields { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { "actor", "studio", "tag", "artist", "category", "name", "desc", "file", "type" };
+
+    private const char FieldSeparator = '\u0001';
+
+    /// <summary>
+    /// Splits a query into (field, word) pairs; field is "" for plain words. <c>field:value</c> and
+    /// <c>field:"several words"</c> scope words to a field; an unknown field makes the term plain text.
+    /// </summary>
+    public static IReadOnlyList<(string Field, string Word)> ParseQuery(string query)
+    {
+        var result = new List<(string, string)>();
+        foreach (var term in SplitTerms(query))
+        {
+            var colon = term.IndexOf(':');
+            var field = colon > 0 ? Normalize(term[..colon]) : "";
+            if (colon > 0 && SearchFields.Contains(field))
+                result.AddRange(Tokenize(term[(colon + 1)..].Replace("\"", "")).Select(w => (field, w)));
+            else
+                result.AddRange(Tokenize(term.Replace("\"", "")).Select(w => ("", w)));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Files of an archive that match the query: every <c>file:</c> word and, when there are plain words,
+    /// at least one of them. Empty when the query has neither.
+    /// </summary>
+    public static IReadOnlyList<string> MatchingFiles(StoredArchive archive, string query, int max = 20)
+    {
+        var terms = ParseQuery(query);
+        var fileWords = terms.Where(t => t.Field == "file").Select(t => t.Word).ToList();
+        var plainWords = terms.Where(t => t.Field == "").Select(t => t.Word).ToList();
+        if (fileWords.Count == 0 && plainWords.Count == 0) return [];
+        var result = new List<string>();
+        foreach (var f in archive.Files)
+        {
+            var tokens = Tokenize(f.File.RelativePath).ToList();
+            bool Has(string w) => tokens.Any(t => t.StartsWith(w, StringComparison.Ordinal));
+            if (!fileWords.All(Has)) continue;
+            if (plainWords.Count > 0 && !plainWords.Any(Has)) continue;
+            result.Add(f.File.RelativePath);
+            if (result.Count >= max) break;
+        }
+        return result;
+    }
+
     public IReadOnlyList<StoredArchive> Search(string query)
     {
-        var tokens = Tokenize(query).Distinct().ToList();
+        var tokens = ParseQuery(query).Distinct()
+            .Select(t => t.Field.Length == 0 ? t.Word : t.Field + FieldSeparator + t.Word).ToList();
         IEnumerable<StoredArchive> hits;
         if (tokens.Count == 0)
         {
@@ -97,7 +146,40 @@ public sealed class MemoryIndex
         return result;
     }
 
-    private static IEnumerable<string> TokensOf(StoredArchive a)
+    private static IEnumerable<string> SplitTerms(string query)
+    {
+        var term = new System.Text.StringBuilder();
+        var quoted = false;
+        foreach (var c in query)
+        {
+            if (c == '"') quoted = !quoted;
+            if (char.IsWhiteSpace(c) && !quoted)
+            {
+                if (term.Length > 0) yield return term.ToString();
+                term.Clear();
+            }
+            else term.Append(c);
+        }
+        if (term.Length > 0) yield return term.ToString();
+    }
+
+    private static IEnumerable<string> TokensOf(StoredArchive a) =>
+        PlainTokensOf(a).Concat(FieldTokensOf(a));
+
+    private static IEnumerable<string> FieldTokensOf(StoredArchive a)
+    {
+        var f = a.Record.Fields;
+        IEnumerable<(string Field, string? Text)> texts =
+        [
+            ("name", f.Name), ("category", f.Category), ("desc", f.Description), ("studio", f.Studio), ("artist", f.Artist),
+            .. f.Actors.Select(x => ("actor", (string?)x)), .. f.Tags.Select(x => ("tag", (string?)x)),
+            ("type", a.Record.Type.ToString()),
+            .. a.Files.Select(sf => ("file", (string?)sf.File.RelativePath)),
+        ];
+        return texts.Where(t => t.Text is not null).SelectMany(t => Tokenize(t.Text!).Select(w => t.Field + FieldSeparator + w));
+    }
+
+    private static IEnumerable<string> PlainTokensOf(StoredArchive a)
     {
         var f = a.Record.Fields;
         IEnumerable<string?> texts =
