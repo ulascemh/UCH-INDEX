@@ -1,0 +1,184 @@
+using UchArchiver.Core.Archive;
+using UchArchiver.Core.Crypto;
+using UchArchiver.Core.Logging;
+using UchArchiver.Core.Model;
+using UchArchiver.Core.Storage;
+
+namespace UchArchiver.Core.Tests;
+
+[Collection("SevenZip")]
+public sealed class ArchiveJobTests : IDisposable
+{
+    private readonly TempDir _vaultDir = new();
+    private readonly TempDir _src = new();
+    private readonly TempDir _target = new();
+    private readonly Vault _vault;
+    private readonly VaultRepository _repo;
+    private readonly SevenZip _zip = new(ToolPaths.SevenZipExe());
+    private readonly ConsoleLog _log = new();
+
+    public ArchiveJobTests()
+    {
+        _vault = Vault.Create(Path.Combine(_vaultDir.Path, "vault.db"), "pw", KdfParams.Fast);
+        _repo = new VaultRepository(_vault);
+    }
+
+    public void Dispose()
+    {
+        _vault.Dispose();
+        _vaultDir.Dispose();
+        _src.Dispose();
+        _target.Dispose();
+    }
+
+    private ArchiveJob Job(Func<string, long>? probe = null) => new(_vault, _repo, _zip, _log, probe);
+
+    private ArchiveRequest Req(long volumeBytes = VolumePlanner.ChunkBytes, IReadOnlySet<string>? exclude = null) =>
+        new(_src.Path, _target.Path, ArchiveType.Other, new ArchiveFields { Name = "Family photos", Tags = ["family"] },
+            exclude, volumeBytes, CompressionLevel: 1);
+
+    private string[] TargetFiles() => Directory.GetFiles(_target.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
+
+    [Fact]
+    public async Task Run_NestedFolder_CreatesVerifiedArchive_AndVaultRow()
+    {
+        _src.File(Path.Combine("sub", "a.txt"), "a");
+        _src.File(Path.Combine("sub", "deep", "b.bin"), TempDir.Random(1000));
+        _src.File(Path.Combine("Çağrı", "ş.txt"), "ş");
+
+        var result = await Job().RunAsync(Req(), null, CancellationToken.None);
+
+        Assert.Equal(1, result.Number);
+        Assert.Equal(["00001.001"], TargetFiles());
+        Assert.Equal([Path.Combine(_target.Path, "00001.001")], result.VolumePaths);
+        Assert.True(await _zip.VerifyAsync(result.VolumePaths[0], result.Password, CancellationToken.None));
+        var stored = Assert.Single(_repo.LoadAll());
+        Assert.Equal(result.ArchiveId, stored.Id);
+        Assert.Equal(["sub/a.txt", "sub/deep/b.bin", "Çağrı/ş.txt"], stored.Files.Select(f => f.File.RelativePath).Order(StringComparer.Ordinal));
+        Assert.Equal(1 + 1000 + 2, stored.Record.TotalBytes);
+        Assert.Equal(_target.Path, stored.Record.Root);
+        Assert.Equal("Family photos", stored.Record.Fields.Name);
+        Assert.Equal(result.Password, _repo.GetPassword(result.ArchiveId));
+        Assert.Matches("^[0-9a-f]{64}$", result.Password);
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.Contains(@"Path = Çağrı\ş.txt", listing);
+        Assert.Contains(@"Path = sub\deep\b.bin", listing);
+    }
+
+    [Fact]
+    public async Task Run_SmallVolumes_RecordsActualVolumeCount()
+    {
+        _src.File("big.bin", TempDir.Random(2_500_000));
+        var result = await Job().RunAsync(Req(volumeBytes: 1024 * 1024), null, CancellationToken.None);
+        Assert.Equal(["00001.001", "00001.002", "00001.003"], TargetFiles());
+        Assert.Equal(3, Assert.Single(_repo.LoadAll()).Record.Volumes);
+        Assert.Equal(3, result.VolumePaths.Count);
+    }
+
+    [Fact]
+    public async Task Run_SecondArchive_GetsNumber2()
+    {
+        _src.File("a.txt", "a");
+        await Job().RunAsync(Req(), null, CancellationToken.None);
+        var second = await Job().RunAsync(Req(), null, CancellationToken.None);
+        Assert.Equal(2, second.Number);
+        Assert.Equal(["00001.001", "00002.001"], TargetFiles());
+    }
+
+    [Fact]
+    public async Task Run_SameContent_SamePassword()
+    {
+        _src.File("a.txt", "a");
+        var first = await Job().RunAsync(Req(), null, CancellationToken.None);
+        var second = await Job().RunAsync(Req(), null, CancellationToken.None);
+        Assert.Equal(first.Password, second.Password);
+    }
+
+    [Fact]
+    public async Task Run_EmptyFolder_Throws_NoNumberReserved()
+    {
+        Directory.CreateDirectory(Path.Combine(_src.Path, "empty-sub"));
+        await Assert.ThrowsAsync<ArgumentException>(() => Job().RunAsync(Req(), null, CancellationToken.None));
+        _src.File("a.txt", "a");
+        Assert.Equal(1, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+    }
+
+    [Fact]
+    public async Task Run_InsufficientSpace_Throws_NothingWritten()
+    {
+        _src.File("a.txt", "a");
+        await Assert.ThrowsAsync<InsufficientSpaceException>(() => Job(_ => 10).RunAsync(Req(), null, CancellationToken.None));
+        Assert.Empty(TargetFiles());
+        Assert.Empty(_repo.LoadAll());
+    }
+
+    [Fact]
+    public async Task Run_MissingTargetRoot_Throws()
+    {
+        _src.File("a.txt", "a");
+        var req = Req() with { TargetRoot = Path.Combine(_target.Path, "missing") };
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => Job().RunAsync(req, null, CancellationToken.None));
+        Assert.Empty(_repo.LoadAll());
+    }
+
+    [Fact]
+    public async Task Run_ExistingVolumeOnTarget_Throws_ExistingFileUntouched()
+    {
+        _src.File("a.txt", "a");
+        var existing = _target.File("00001.001", "do not touch");
+        var ex = await Assert.ThrowsAsync<IOException>(() => Job().RunAsync(Req(), null, CancellationToken.None));
+        Assert.Contains("00001", ex.Message);
+        Assert.Equal("do not touch", File.ReadAllText(existing));
+        Assert.Empty(_repo.LoadAll());
+    }
+
+    [Fact]
+    public async Task Run_Cancelled_DeletesPartialVolumes_NoVaultRow()
+    {
+        _src.File("big.bin", TempDir.Random(40_000_000));
+        using var cts = new CancellationTokenSource();
+        var progress = new SyncProgress<JobProgress>(p =>
+        {
+            if (p.Stage == "Compressing" && Directory.GetFiles(_target.Path).Length > 0) cts.Cancel();
+        });
+        var watcher = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested && Directory.GetFiles(_target.Path).Length == 0) await Task.Delay(10);
+            cts.Cancel();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Job().RunAsync(Req(volumeBytes: 1024 * 1024) with { CompressionLevel = 9 }, progress, cts.Token));
+        await watcher;
+        Assert.Empty(TargetFiles());
+        Assert.Empty(_repo.LoadAll());
+    }
+
+    [Fact]
+    public async Task Run_LogNeverContainsPassword()
+    {
+        _src.File("a.txt", "a");
+        var result = await Job().RunAsync(Req(), null, CancellationToken.None);
+        Assert.NotEmpty(_log.Snapshot());
+        Assert.All(_log.Snapshot(), e => Assert.DoesNotContain(result.Password, e.Message));
+    }
+
+    [Fact]
+    public async Task Run_ExcludedFiles_NotInArchive_NorVault()
+    {
+        _src.File("keep.txt", "k");
+        _src.File(Path.Combine("sub", "drop.txt"), "d");
+        var result = await Job().RunAsync(Req(exclude: new HashSet<string> { "sub/drop.txt" }), null, CancellationToken.None);
+        Assert.Equal(["keep.txt"], Assert.Single(_repo.LoadAll()).Files.Select(f => f.File.RelativePath));
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.DoesNotContain("drop.txt", listing);
+    }
+
+    [Fact]
+    public async Task Run_ReportsStagesInOrder()
+    {
+        _src.File("a.txt", "a");
+        var stages = new List<string>();
+        await Job().RunAsync(Req(), new SyncProgress<JobProgress>(p => { lock (stages) if (stages.LastOrDefault() != p.Stage) stages.Add(p.Stage); }), CancellationToken.None);
+        Assert.Equal(["Hashing", "Compressing", "Verifying", "Saving"], stages);
+    }
+}

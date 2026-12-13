@@ -37,6 +37,19 @@ public static partial class ArchiveName
             .ToList();
     }
 
+    /// <summary>Volumes plus 7-Zip's in-progress "NNNNN.NNN.tmp" files: everything to remove after a failed run.</summary>
+    public static IEnumerable<string> PartialFiles(string root, int number)
+    {
+        if (!Directory.Exists(root)) return [];
+        var prefix = Base(number) + ".";
+        return Directory.EnumerateFiles(root, prefix + "*")
+            .Where(p => PartialRegex().IsMatch(Path.GetFileName(p)) && Path.GetFileName(p).StartsWith(prefix, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    [GeneratedRegex(@"^\d{5}\.\d{3}(\.tmp)?$")]
+    private static partial Regex PartialRegex();
+
     [GeneratedRegex(@"^(\d{5})\.001$")]
     private static partial Regex FirstVolumeRegex();
 

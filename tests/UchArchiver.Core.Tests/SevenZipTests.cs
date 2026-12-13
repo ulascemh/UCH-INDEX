@@ -4,6 +4,7 @@ using UchArchiver.Core.Archive;
 
 namespace UchArchiver.Core.Tests;
 
+[Collection("SevenZip")]
 public class SevenZipTests
 {
     private const string Pw = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

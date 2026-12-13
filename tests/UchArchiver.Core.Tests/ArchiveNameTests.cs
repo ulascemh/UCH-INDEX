@@ -36,4 +36,16 @@ public class ArchiveNameTests
     [Fact]
     public void ExistingVolumes_MissingRoot_IsEmpty() =>
         Assert.Empty(ArchiveName.ExistingVolumes(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()), 1));
+
+    [Fact]
+    public void PartialFiles_IncludesVolumesAndTempFiles()
+    {
+        using var t = new TempDir();
+        t.File("00012.001", "a");
+        t.File("00012.002.tmp", "b");
+        t.File("00013.001.tmp", "c");
+        t.File("00012.002.bak", "d");
+        var found = ArchiveName.PartialFiles(t.Path, 12).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(["00012.001", "00012.002.tmp"], found);
+    }
 }
