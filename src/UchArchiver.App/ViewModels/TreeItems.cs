@@ -71,7 +71,24 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
 }
 
 /// <summary>A search hit: its tree item (for actions), its details, and the files that matched the query.</summary>
-public sealed record SearchResult(ArchiveItem Item, ArchiveDetails Details, IReadOnlyList<string> MatchedFiles);
+public sealed record SearchResult(ArchiveItem Item, ArchiveDetails Details, IReadOnlyList<string> MatchedFiles)
+{
+    public const int MaxPreviews = 4;
+
+    /// <summary>Thumbnails shown on the card: the matched media files when they have one, else the archive's first.</summary>
+    public IReadOnlyList<MediaFileItem> Previews { get; init; } = [];
+
+    public static IReadOnlyList<MediaFileItem> PreviewsFor(StoredArchive archive, IReadOnlyList<string> matchedFiles,
+        Func<long, byte[]?> loadThumbnail)
+    {
+        if (archive.Record.Type is not (ArchiveType.Video or ArchiveType.Manga)) return [];
+        var withThumb = archive.Files.Where(f => f.HasThumbnail);
+        var matched = matchedFiles.ToHashSet(StringComparer.Ordinal);
+        var preferred = withThumb.Where(f => matched.Contains(f.File.RelativePath)).Take(MaxPreviews).ToList();
+        var chosen = preferred.Count > 0 ? preferred : withThumb.Take(MaxPreviews).ToList();
+        return chosen.Select(f => new MediaFileItem(f, loadThumbnail)).ToList();
+    }
+}
 
 /// <summary>What the center panel shows for one archive.</summary>
 public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<string, string>> Lines, IReadOnlyList<string> Files,

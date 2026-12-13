@@ -185,6 +185,23 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <ItemsControl ItemsSource="{Binding Previews}" Margin="0,8,0,0">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Width="300" Margin="0,0,10,8" ToolTip="{Binding Info}">
+                                                            <Image Source="{Binding Thumbnail, Converter={StaticResource BytesToImage}}"
+                                                                   MaxHeight="260" HorizontalAlignment="Left" Stretch="Uniform" />
+                                                            <TextBlock Text="{Binding Name}" Opacity="0.85" Margin="0,3,0,0"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

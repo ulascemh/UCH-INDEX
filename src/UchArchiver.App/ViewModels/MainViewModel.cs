@@ -136,8 +136,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // Every vault archive appears in the tree (under its recorded root when not found on disk).
             if (!items.TryGetValue(hit.Id, out var item)) continue;
-            SearchResults.Add(new SearchResult(item, ArchiveDetails.From(hit, item.Archive),
-                Core.Storage.MemoryIndex.MatchingFiles(hit, SearchText)));
+            var matched = Core.Storage.MemoryIndex.MatchingFiles(hit, SearchText);
+            SearchResults.Add(new SearchResult(item, ArchiveDetails.From(hit, item.Archive), matched)
+            {
+                Previews = SearchResult.PreviewsFor(hit, matched, _session.Repo.LoadThumbnail),
+            });
         }
     }
 

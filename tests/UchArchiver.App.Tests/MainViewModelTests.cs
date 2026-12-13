@@ -258,7 +258,7 @@ public sealed class MainViewModelTests : IDisposable
         var hash = new byte[32];
         hash[0] = (byte)number;
         _session.Repo.AddArchive(
-            new ArchiveRecord(number, ArchiveType.Video, _root.Path, 1288490189, 1, DateTimeOffset.Now, new ArchiveFields { Name = "Holiday", Tags = ["beach"] }),
+            new ArchiveRecord(number, ArchiveType.Video, _root.Path, 1288490189, 1, DateTimeOffset.Now, new ArchiveFields { Name = "Holiday", Tags = ["seaside"] }),
             [
                 new HashedFile("movie.mp4", 1288490189, hash) { Video = new VideoInfo(5530, 29.97, 1920, 1080, "16:9") },
                 new HashedFile("readme.txt", 10, new byte[32]),
@@ -379,5 +379,47 @@ public sealed class MainViewModelTests : IDisposable
         var details = ArchiveDetails.From(_session.Archives.Single(a => a.Record.Number == 4), null, _ => null);
         Assert.Equal(50, details.Media.Count);
         Assert.Contains(new KeyValuePair<string, string>("Shown", "First 50 of 51 files"), details.Lines);
+    }
+
+    private void AddVideos(int number, string name, int count, int withThumbs)
+    {
+        var files = Enumerable.Range(0, count).Select(i => { var h = new byte[32]; h[0] = (byte)i; h[1] = (byte)number; return new HashedFile($"clip{i:00}.mp4", 1, h); }).ToList();
+        _session.Repo.AddArchive(new ArchiveRecord(number, ArchiveType.Video, _root.Path, count, 1, DateTimeOffset.Now, new ArchiveFields { Name = name, Tags = ["seaside"] }),
+            files, "pw", files.Take(withThumbs).ToDictionary(f => f.RelativePath, f => new byte[] { (byte)number }));
+        _session.Reload();
+    }
+
+    [Fact]
+    public async Task Search_MediaResult_ShowsThumbnails()
+    {
+        AddVideos(5, "Holiday", 6, 6);
+        var vm = Vm();
+        vm.SearchText = "seaside";
+        var result = Assert.Single(vm.SearchResults);
+        Assert.Equal(SearchResult.MaxPreviews, result.Previews.Count);
+        Assert.Equal("clip00.mp4", result.Previews[0].Name);
+        _ = result.Previews[0].Thumbnail;
+        await result.Previews[0].ThumbnailLoad!;
+        Assert.Equal([5], result.Previews[0].Thumbnail);
+    }
+
+    [Fact]
+    public void Search_MatchedMediaFiles_PreviewedFirst()
+    {
+        AddVideos(6, "Holiday", 6, 6);
+        var vm = Vm();
+        vm.SearchText = "clip04";
+        Assert.Equal(["clip04.mp4"], Assert.Single(vm.SearchResults).Previews.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void Search_PreviewsOnlyFilesWithThumbnails_NoneForResource()
+    {
+        AddVideos(7, "Holiday", 6, 1);
+        var vm = Vm();
+        vm.SearchText = "holiday";
+        Assert.Equal(["clip00.mp4"], Assert.Single(vm.SearchResults).Previews.Select(p => p.Name));
+        vm.SearchText = "forest";
+        Assert.Empty(Assert.Single(vm.SearchResults).Previews);
     }
 }
