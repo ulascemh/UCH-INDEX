@@ -309,4 +309,21 @@ public sealed class NewArchiveViewModelTests : IDisposable
         Assert.Empty(_recycler.Recycled);
         Assert.Single(_session.Archives);
     }
+
+    [Fact]
+    public async Task Media_NameFollowsLatestFolder()
+    {
+        using var media = new TempDir();
+        media.File("First/a.mp4", "v");
+        media.File("Second/b.mp4", "v");
+        var vm = Vm();
+        vm.Name = "typed while in Resource mode";
+        vm.Type = WizardType.Media;
+        _dialogs.FolderToPick = Path.Combine(media.Path, "First");
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        _dialogs.FolderToPick = Path.Combine(media.Path, "Second");
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Equal("Second", Assert.Single(_session.Archives).Record.Fields.Name);
+    }
 }

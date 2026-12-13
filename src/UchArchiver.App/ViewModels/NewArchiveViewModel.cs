@@ -164,6 +164,8 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     private ArchiveFields BuildFields(ArchiveType type)
     {
         static string? Opt(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        // Media archives have no name box: their name is always the chosen folder's name.
+        if (IsMedia) Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(SourceFolder!));
         Actors.AddCommand.Execute(null);
         Tags.AddCommand.Execute(null);
         return type switch

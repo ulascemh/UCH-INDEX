@@ -183,7 +183,18 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
                 }
                 else if (req.Type == ArchiveType.Manga && covers.TryGetValue(f.RelativePath, out var cover))
                 {
-                    thumbnails[f.RelativePath] = await Thumbnails.CoverAsync(ffmpeg, Path.Combine(req.SourceFolder, cover), ct);
+                    try
+                    {
+                        thumbnails[f.RelativePath] = await Thumbnails.CoverAsync(ffmpeg, Path.Combine(req.SourceFolder, cover), ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        // Never lose a cover: without a thumbnail it goes into the archive like any other file.
+                        var coverPath = Path.Combine(req.SourceFolder, cover);
+                        var info = new FileInfo(coverPath);
+                        result.Add(new HashedFile(cover, info.Length, await Sha3.HashFileAsync(coverPath, null, ct)));
+                        log.Warn($"Could not make a thumbnail from {cover}; the image is kept in the archive ({ex.Message})");
+                    }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

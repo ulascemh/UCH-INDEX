@@ -29,11 +29,18 @@ public sealed class ArchiveItem(LocatedArchive archive)
     }
 }
 
-/// <summary>One file of a video or manga archive, with its metadata and (lazily decrypted) thumbnail.</summary>
-public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumbnail)
+/// <summary>
+/// One file of a video or manga archive, with its metadata and thumbnail. The thumbnail is read and decrypted
+/// in the background the first time it is asked for; PropertyChanged announces it.
+/// </summary>
+public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumbnail) : System.ComponentModel.INotifyPropertyChanged
 {
     private byte[]? _thumbnail;
-    private bool _loaded;
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>The background load, once started.</summary>
+    public Task? ThumbnailLoad { get; private set; }
 
     public string Name { get; } = file.File.RelativePath;
 
@@ -46,10 +53,17 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
     {
         get
         {
-            if (!_loaded && file.HasThumbnail) _thumbnail = loadThumbnail(file.Id);
-            _loaded = true;
+            if (ThumbnailLoad is null && file.HasThumbnail) ThumbnailLoad = LoadAsync();
             return _thumbnail;
         }
+    }
+
+    private async Task LoadAsync()
+    {
+        // Captured here: the UI thread's context, so PropertyChanged is raised back on it.
+        var bytes = await Task.Run(() => loadThumbnail(file.Id));
+        _thumbnail = bytes;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Thumbnail)));
     }
 }
 

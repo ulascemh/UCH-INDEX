@@ -87,4 +87,18 @@ public sealed class ArchiveJobMediaTests : IDisposable, IClassFixture<MediaFixtu
         Assert.Equal(["v1.cbz"], scan.Files.Select(f => f.RelativePath));
         Assert.Equal("v1.jpg", scan.Covers["v1.cbz"]);
     }
+
+    [Fact]
+    public async Task Manga_CoverThumbnailFails_CoverKeptInArchive()
+    {
+        _src.File("v1.cbz", TempDir.Random(500));
+        _src.File("v1.jpg", "not an image");
+        var result = await Run(ArchiveType.Manga);
+        var files = Assert.Single(_repo.LoadAll()).Files;
+        Assert.Equal(["v1.cbz", "v1.jpg"], files.Select(f => f.File.RelativePath).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(files, f => f.HasThumbnail);
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.Contains("v1.jpg", listing);
+        Assert.Contains(_log.Snapshot(), e => e.Level == LogLevel.Warn && e.Message.Contains("v1.jpg") && e.Message.Contains("kept in the archive"));
+    }
 }

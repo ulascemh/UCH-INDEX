@@ -81,7 +81,14 @@ public sealed class WpfDialogs(Func<Window?> owner, SecretClipboard clipboard) :
 public sealed class ShellRecycler : IFileRecycler
 {
     private const uint FO_DELETE = 3;
-    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
+    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400,
+        FOF_WANTNUKEWARNING = 0x4000;
+
+    /// <summary>
+    /// Recycle without prompts, except: when a file cannot go to the Recycle Bin (too big, a drive without one),
+    /// Windows asks before deleting it permanently.
+    /// </summary>
+    internal const ushort Flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEOPSTRUCT
@@ -106,7 +113,7 @@ public sealed class ShellRecycler : IFileRecycler
         {
             wFunc = FO_DELETE,
             pFrom = Path.GetFullPath(path) + "\0\0",
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT,
+            fFlags = Flags,
         };
         var rc = SHFileOperation(ref op);
         if (rc != 0 || op.fAnyOperationsAborted) throw new IOException($"The shell could not recycle the file (code {rc}).");

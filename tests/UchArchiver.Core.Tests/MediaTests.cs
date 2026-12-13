@@ -80,4 +80,12 @@ public sealed class MediaTests(MediaFixture media) : IClassFixture<MediaFixture>
             ["-f", "lavfi", "-i", "testsrc", "-f", "null", "-"], TimeSpan.FromMilliseconds(300), CancellationToken.None));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
     }
+
+    [Fact]
+    public async Task VideoSheet_Anamorphic_UsesDisplayAspect()
+    {
+        var jpeg = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), media.Anamorphic, 4, CancellationToken.None);
+        // 16:9 tiles of 320x180, 4 columns x 6 rows.
+        Assert.Equal((1280, 1080), MediaFixture.Size(_t.File("dvd.jpg", jpeg)));
+    }
 }

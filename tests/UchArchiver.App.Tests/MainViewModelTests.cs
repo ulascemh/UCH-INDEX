@@ -278,7 +278,6 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Equal(["movie.mp4", "readme.txt"], media.Select(m => m.Name));
         Assert.Equal("1.2 GB · 01:32:10 · 1920×1080 · 16:9 · 29.97 fps", media[0].Info);
         Assert.Equal("10 B", media[1].Info);
-        Assert.Equal([0xFF, 0xD8, 1], media[0].Thumbnail);
         Assert.Null(media[1].Thumbnail);
     }
 
@@ -291,16 +290,25 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Details_Thumbnail_LoadedLazilyOnce()
+    public async Task Details_Thumbnail_LoadedInBackgroundOnce()
     {
         AddVideoArchive(3);
         var stored = _session.Archives.Single(a => a.Record.Number == 3);
         var calls = 0;
-        var details = ArchiveDetails.From(stored, null, id => { calls++; return [1]; });
+        var gate = new ManualResetEventSlim();
+        var details = ArchiveDetails.From(stored, null, id => { gate.Wait(); calls++; return [1]; });
+        var item = details.Media[0];
+        var changed = 0;
+        item.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MediaFileItem.Thumbnail)) changed++; };
         Assert.Equal(0, calls);
-        _ = details.Media[0].Thumbnail;
-        _ = details.Media[0].Thumbnail;
+        // The first read starts loading off the UI thread and returns immediately.
+        Assert.Null(item.Thumbnail);
+        Assert.Null(item.Thumbnail);
+        gate.Set();
+        await item.ThumbnailLoad!;
+        Assert.Equal([1], item.Thumbnail);
         Assert.Equal(1, calls);
+        Assert.Equal(1, changed);
     }
 
     [Fact]
