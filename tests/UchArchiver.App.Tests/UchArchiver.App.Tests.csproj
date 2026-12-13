@@ -28,6 +28,7 @@
     <Compile Include="..\UchArchiver.Core.Tests\TempDir.cs" Link="Support\TempDir.cs" />
     <Compile Include="..\UchArchiver.Core.Tests\TestSupport.cs" Link="Support\TestSupport.cs" />
     <None Include="..\..\third_party\7zip\**" LinkBase="tools" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\ffmpeg\**" LinkBase="tools" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

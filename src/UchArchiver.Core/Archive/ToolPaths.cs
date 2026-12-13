@@ -14,6 +14,10 @@ public static class ToolPaths
     /// <summary>7-Zip File Manager.</summary>
     public static string SevenZipFmExe(string? baseDir = null) => Tool("7zFM.exe", baseDir);
 
+    public static string FfmpegExe(string? baseDir = null) => Tool("ffmpeg.exe", baseDir);
+
+    public static string FfprobeExe(string? baseDir = null) => Tool("ffprobe.exe", baseDir);
+
     private static string Tool(string name, string? baseDir)
     {
         var path = Path.Combine(ToolsDir(baseDir), name);
