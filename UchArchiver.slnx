@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UchArchiver.Core/UchArchiver.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UchArchiver.Core.Tests/UchArchiver.Core.Tests.csproj" />
+  </Folder>
+</Solution>
