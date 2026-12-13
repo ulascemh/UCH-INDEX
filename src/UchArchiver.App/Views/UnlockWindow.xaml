@@ -1,0 +1,32 @@
+<Window x:Class="UchArchiver.App.Views.UnlockWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="UCH Archiver" Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+    <StackPanel Margin="28">
+        <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock TextWrapping="Wrap" Opacity="0.8" Margin="0,0,0,16"
+                   Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVis}}"
+                   Text="This password encrypts everything in the vault, including all archive passwords. It cannot be recovered." />
+
+        <TextBlock Text="Master password" Margin="0,0,0,4" />
+        <PasswordBox x:Name="PasswordBox" PasswordChanged="OnPasswordChanged" Margin="0,0,0,12" />
+
+        <StackPanel Visibility="{Binding IsFirstRun, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="Confirm password" Margin="0,0,0,4" />
+            <PasswordBox x:Name="ConfirmBox" PasswordChanged="OnConfirmChanged" Margin="0,0,0,12" />
+        </StackPanel>
+
+        <TextBlock Text="{Binding Error}" Foreground="#E5534B" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+        <Grid>
+            <TextBlock Text="Deriving keys…" VerticalAlignment="Center" Opacity="0.8"
+                       Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+            <Button Content="{Binding SubmitText}" Command="{Binding SubmitCommand}" IsDefault="True"
+                    HorizontalAlignment="Right" MinWidth="120" Style="{DynamicResource AccentButtonStyle}" />
+        </Grid>
+    </StackPanel>
+</Window>
