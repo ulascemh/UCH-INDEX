@@ -115,4 +115,15 @@ public class AppSessionTests
         Assert.True(File.Exists(file));
         Assert.Contains(s.Log.Snapshot(), e => e.Message == $"Vault backed up to {file}");
     }
+
+    [Fact]
+    public async Task BackupAsync_RunsOffCallerThread_WritesCopy()
+    {
+        using var dir = new TempDir();
+        using var dest = new TempDir();
+        using var s = NewSession(dir);
+        s.SaveSettings(s.Settings with { BackupFolder = dest.Path });
+        Assert.True(await s.BackupAsync());
+        Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
+    }
 }

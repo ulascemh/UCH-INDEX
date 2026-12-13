@@ -236,14 +236,29 @@ public sealed class Vault : IDisposable
     private void Reencrypt(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
         Func<byte[], (string Column, byte[] Value)>? extra = null)
     {
-        var rows = new List<(long Id, byte[] Blob)>();
-        using (var read = Connection.CreateCommand())
+        // In id-ordered batches: thumbnails can make a table far larger than memory should hold at once.
+        const int batchSize = 500;
+        var last = long.MinValue;
+        while (true)
         {
-            read.Transaction = tx;
-            read.CommandText = $"SELECT {idColumn}, {column} FROM {table};";
-            using var r = read.ExecuteReader();
-            while (r.Read()) rows.Add((r.GetInt64(0), (byte[])r[1]));
+            var rows = new List<(long Id, byte[] Blob)>(batchSize);
+            using (var read = Connection.CreateCommand())
+            {
+                read.Transaction = tx;
+                read.CommandText = $"SELECT {idColumn}, {column} FROM {table} WHERE {idColumn} > $last ORDER BY {idColumn} LIMIT {batchSize};";
+                read.Parameters.AddWithValue("$last", last);
+                using var r = read.ExecuteReader();
+                while (r.Read()) rows.Add((r.GetInt64(0), (byte[])r[1]));
+            }
+            if (rows.Count == 0) return;
+            last = rows[^1].Id;
+            ReencryptRows(tx, newKey, table, idColumn, column, aadColumn, extra, rows);
         }
+    }
+
+    private void ReencryptRows(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
+        Func<byte[], (string Column, byte[] Value)>? extra, List<(long Id, byte[] Blob)> rows)
+    {
         foreach (var (id, blob) in rows)
         {
             var aad = FieldCipher.Aad(table, aadColumn, id);

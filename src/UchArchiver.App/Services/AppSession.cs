@@ -46,11 +46,13 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     }
 
     /// <summary>Changes the master password (re-encrypts the vault). Throws WrongPasswordException for a wrong current password.</summary>
-    public void ChangePassword(string current, string next, KdfParams? p = null)
+    /// <returns>False when a backup folder is set but the backup could not be refreshed: the old backup there
+    /// still opens with the old password.</returns>
+    public bool ChangePassword(string current, string next, KdfParams? p = null)
     {
         Vault.ChangePassword(current, next, p ?? KdfParams.Default);
         Log.Info("Master password changed");
-        Backup();
+        return string.IsNullOrWhiteSpace(Settings.BackupFolder) || Backup();
     }
 
     public const string BackupFileName = "UchArchiver-vault-backup.db";
@@ -59,6 +61,9 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     /// Copies the vault into the backup folder from Settings. Returns false when no folder is set or the
     /// backup failed (logged as a warning); never throws.
     /// </summary>
+    /// <summary><see cref="Backup"/> on a worker thread: a vault full of thumbnails can take a while to copy.</summary>
+    public Task<bool> BackupAsync() => Task.Run(Backup);
+
     public bool Backup()
     {
         var folder = Settings.BackupFolder;

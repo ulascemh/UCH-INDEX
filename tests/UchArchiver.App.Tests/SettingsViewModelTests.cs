@@ -51,28 +51,28 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Save_Persists()
+    public async Task Save_Persists()
     {
         var vm = new SettingsViewModel(_session, _dialogs);
         var saved = false;
         vm.Saved += () => saved = true;
         _dialogs.FolderToPick = @"K:\Archive";
         vm.AddRootCommand.Execute(null);
-        vm.SaveCommand.Execute(null);
+        await vm.SaveCommand.ExecuteAsync(null);
         Assert.True(saved);
         Assert.Contains(@"K:\Archive", _session.Settings.Roots);
         Assert.Contains(@"K:\Archive", _session.Vault.LoadSettings()!.Roots);
     }
 
     [Fact]
-    public void BackupFolder_ChooseSaveClear()
+    public async Task BackupFolder_ChooseSaveClear()
     {
         using var dest = new TempDir();
         var vm = new SettingsViewModel(_session, _dialogs);
         Assert.Null(vm.BackupFolder);
         _dialogs.FolderToPick = dest.Path;
         vm.ChooseBackupFolderCommand.Execute(null);
-        vm.SaveCommand.Execute(null);
+        await vm.SaveCommand.ExecuteAsync(null);
         Assert.Equal(dest.Path, _session.Settings.BackupFolder);
         Assert.Equal(VaultSettings.DefaultRoots, _session.Settings.Roots);
         // Saving settings also refreshes the backup.
@@ -81,16 +81,16 @@ public sealed class SettingsViewModelTests : IDisposable
         var again = new SettingsViewModel(_session, _dialogs);
         Assert.Equal(dest.Path, again.BackupFolder);
         again.ClearBackupFolderCommand.Execute(null);
-        again.SaveCommand.Execute(null);
+        await again.SaveCommand.ExecuteAsync(null);
         Assert.Null(_session.Settings.BackupFolder);
     }
 
     [Fact]
-    public void BackupNow_SavesAndBacksUp()
+    public async Task BackupNow_SavesAndBacksUp()
     {
         using var dest = new TempDir();
         var vm = new SettingsViewModel(_session, _dialogs) { BackupFolder = dest.Path };
-        vm.BackupNowCommand.Execute(null);
+        await vm.BackupNowCommand.ExecuteAsync(null);
         Assert.Equal(dest.Path, _session.Settings.BackupFolder);
         Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
         Assert.Empty(_dialogs.Errors);

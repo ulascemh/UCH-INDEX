@@ -87,4 +87,24 @@ public sealed class ChangePasswordTests : IDisposable
         Assert.Throws<WrongPasswordException>(() => Vault.Open(Db, "new-password"));
         using var r = Vault.Open(Db, "old-password");
     }
+
+    [Fact]
+    public void ChangePassword_ManyRows_AllReencrypted()
+    {
+        using (var v = Seed())
+        {
+            var repo = new VaultRepository(v);
+            var files = Enumerable.Range(0, 1200).Select(i => VaultRepositoryTests.File($"f{i}.bin", "content" + i)).ToList();
+            repo.AddArchive(VaultRepositoryTests.Rec(5), files, "pw5",
+                files.Take(700).ToDictionary(f => f.RelativePath, f => new byte[] { 1, 2, 3 }));
+            v.ChangePassword("old-password", "new-password", KdfParams.Fast);
+        }
+        using var r = Vault.Open(Db, "new-password");
+        var repo2 = new VaultRepository(r);
+        var big = repo2.LoadAll().Single(a => a.Record.Number == 5);
+        Assert.Equal(1200, big.Files.Count);
+        Assert.Equal(700, big.Files.Count(f => f.HasThumbnail));
+        Assert.Equal([1, 2, 3], repo2.LoadThumbnail(big.Files.Last(f => f.HasThumbnail).Id));
+        Assert.Single(repo2.FindDuplicates([VaultRepositoryTests.File("again.bin", "content1199")]));
+    }
 }

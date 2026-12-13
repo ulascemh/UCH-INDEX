@@ -28,10 +28,10 @@ public sealed partial class SettingsViewModel(AppSession session, IDialogs dialo
     private void ClearBackupFolder() => BackupFolder = null;
 
     [RelayCommand]
-    private void BackupNow()
+    private async Task BackupNowAsync()
     {
         Persist();
-        if (!session.Backup())
+        if (!await session.BackupAsync())
             dialogs.Error(BackupFolder is null ? "Choose a backup folder first." : "The backup failed. See the console for details.");
     }
 
@@ -56,11 +56,11 @@ public sealed partial class SettingsViewModel(AppSession session, IDialogs dialo
     }
 
     [RelayCommand]
-    private void Save()
+    private async Task SaveAsync()
     {
         Persist();
-        session.Backup();
         Saved?.Invoke();
+        await session.BackupAsync();
     }
 
     private void Persist() => session.SaveSettings(session.Settings with { Roots = Roots.ToList(), BackupFolder = BackupFolder });

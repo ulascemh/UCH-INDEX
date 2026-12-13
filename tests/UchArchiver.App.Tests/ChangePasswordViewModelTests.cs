@@ -76,4 +76,23 @@ public sealed class ChangePasswordViewModelTests : IDisposable
         await vm.ChangeCommand.ExecuteAsync(null);
         Assert.False(busyAtChanged);
     }
+
+    [Fact]
+    public async Task BackupFailsAfterChange_UserIsWarned()
+    {
+        _session.SaveSettings(_session.Settings with { BackupFolder = Path.Combine(_base.Path, "missing") });
+        var vm = Vm("password1", "password-2", "password-2");
+        await vm.ChangeCommand.ExecuteAsync(null);
+        Assert.Null(vm.Error);
+        Assert.Contains("backup", vm.ResultMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("old password", vm.ResultMessage);
+    }
+
+    [Fact]
+    public async Task NoBackupFolder_PlainSuccessMessage()
+    {
+        var vm = Vm("password1", "password-2", "password-2");
+        await vm.ChangeCommand.ExecuteAsync(null);
+        Assert.Equal("The master password was changed.", vm.ResultMessage);
+    }
 }

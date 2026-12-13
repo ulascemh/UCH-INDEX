@@ -71,4 +71,37 @@ public class MemoryIndexTests
     [Fact] public void MatchingFiles_FileField() => Assert.Equal(["trees/oak_bark.jpg"], MemoryIndex.MatchingFiles(Trees, "file:bark"));
     [Fact] public void MatchingFiles_Max() => Assert.Single(MemoryIndex.MatchingFiles(Trees, "png jpg", max: 1));
     [Fact] public void MatchingFiles_NoFileTerms_Empty() => Assert.Empty(MemoryIndex.MatchingFiles(Trees, "name:forest"));
+
+    [Theory]
+    [InlineData("cat")]
+    [InlineData("art")]
+    [InlineData("fil")]
+    [InlineData("typ")]
+    [InlineData("name")]
+    [InlineData("act")]
+    public void Search_PlainWordStartingAFieldName_DoesNotMatchFields(string word) =>
+        Assert.Empty(MemoryIndex.Build([A(30, 40, new ArchiveFields { Name = "Forest", Category = "Environment", Artist = "Bob", Actors = ["Zed"] }, "x.png")], [])
+            .Search(word));
+
+    [Fact]
+    public void Search_TurkishDotlessI()
+    {
+        var idx = MemoryIndex.Build([A(31, 41, new ArchiveFields { Actors = ["Irmak Işıl"] })], [new(VocabKinds.Actor, "Irmak Işıl")]);
+        Assert.Equal([41], Numbers(idx.Search("ırmak")));
+        Assert.Equal([41], Numbers(idx.Search("ışıl")));
+        Assert.Equal([41], Numbers(idx.Search("IŞIL")));
+        Assert.Equal(["Irmak Işıl"], idx.Suggest(VocabKinds.Actor, "ış"));
+    }
+
+    [Fact]
+    public void Build_ManyUniqueFileNames_IsFast()
+    {
+        var files = Enumerable.Range(0, 200_000).Select(i => new StoredFile(i, new HashedFile($"dir{i % 100}/file{i:000000}x{i * 7919 % 100000:00000}.png", 1, new byte[32]))).ToList();
+        var archive = new StoredArchive(1, VaultRepositoryTests.Rec(1), files);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var idx = MemoryIndex.Build([archive], []);
+        sw.Stop();
+        Assert.Single(idx.Search("file000123x"));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"Build took {sw.Elapsed}");
+    }
 }

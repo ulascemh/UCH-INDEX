@@ -14,7 +14,8 @@ public partial class ChangePasswordWindow : Window
         DataContext = _vm = vm;
         vm.Changed += () =>
         {
-            MessageBox.Show(this, "The master password was changed.", "UCH Archiver", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, _vm.ResultMessage, "UCH Archiver", MessageBoxButton.OK,
+                _vm.BackupFailed ? MessageBoxImage.Warning : MessageBoxImage.Information);
             DialogResult = true;
         };
         Loaded += (_, _) => CurrentBox.Focus();

@@ -18,6 +18,11 @@ public sealed partial class ChangePasswordViewModel(AppSession session, KdfParam
     [ObservableProperty] private string? _error;
     [ObservableProperty] private bool _isBusy;
 
+    /// <summary>What to tell the user after a successful change.</summary>
+    public string ResultMessage { get; private set; } = "";
+
+    public bool BackupFailed { get; private set; }
+
     [RelayCommand]
     private async Task ChangeAsync()
     {
@@ -29,7 +34,13 @@ public sealed partial class ChangePasswordViewModel(AppSession session, KdfParam
         try
         {
             string current = Current, next = New;
-            await Task.Run(() => session.ChangePassword(current, next, kdf));
+            var backedUp = await Task.Run(() => session.ChangePassword(current, next, kdf));
+            BackupFailed = !backedUp;
+            ResultMessage = backedUp
+                ? "The master password was changed."
+                : "The master password was changed, but the vault backup could not be updated. The backup in "
+                  + $"{session.Settings.BackupFolder} still opens with the old password: replace it (Settings → Back up now) "
+                  + "or delete it. See the console for details.";
             IsBusy = false;   // the window closes on success and refuses to close while busy
             Changed?.Invoke();
         }

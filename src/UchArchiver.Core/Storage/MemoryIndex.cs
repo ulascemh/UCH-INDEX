@@ -10,7 +10,12 @@ public sealed class MemoryIndex
 {
     private readonly Dictionary<long, StoredArchive> _archives = [];
     private readonly Dictionary<string, HashSet<long>> _postings = new(StringComparer.Ordinal);
-    private readonly List<string> _sortedTokens = [];
+    // Plain tokens and field tokens ("field\u0001word") are kept in separate sorted lists, so a plain prefix
+    // such as "cat" never matches the field name "category". Both lists are rebuilt lazily after additions
+    // (one sort instead of an insertion per new token).
+    private List<string> _plainSorted = [];
+    private List<string> _fieldSorted = [];
+    private bool _sortedDirty;
     private readonly Dictionary<string, List<string>> _vocab = new(StringComparer.Ordinal);
     private readonly HashSet<string> _vocabKeys = new(StringComparer.Ordinal);
 
@@ -119,8 +124,7 @@ public sealed class MemoryIndex
             if (!_postings.TryGetValue(token, out var set))
             {
                 _postings[token] = set = [];
-                var pos = _sortedTokens.BinarySearch(token, StringComparer.Ordinal);
-                _sortedTokens.Insert(~pos, token);
+                _sortedDirty = true;
             }
             set.Add(a.Id);
         }
@@ -139,10 +143,17 @@ public sealed class MemoryIndex
     private HashSet<long> IdsWithPrefix(string prefix)
     {
         var result = new HashSet<long>();
-        var i = _sortedTokens.BinarySearch(prefix, StringComparer.Ordinal);
+        if (_sortedDirty)
+        {
+            _plainSorted = _postings.Keys.Where(k => k.IndexOf(FieldSeparator) < 0).Order(StringComparer.Ordinal).ToList();
+            _fieldSorted = _postings.Keys.Where(k => k.IndexOf(FieldSeparator) >= 0).Order(StringComparer.Ordinal).ToList();
+            _sortedDirty = false;
+        }
+        var sorted = prefix.IndexOf(FieldSeparator) >= 0 ? _fieldSorted : _plainSorted;
+        var i = sorted.BinarySearch(prefix, StringComparer.Ordinal);
         if (i < 0) i = ~i;
-        for (; i < _sortedTokens.Count && _sortedTokens[i].StartsWith(prefix, StringComparison.Ordinal); i++)
-            result.UnionWith(_postings[_sortedTokens[i]]);
+        for (; i < sorted.Count && sorted[i].StartsWith(prefix, StringComparison.Ordinal); i++)
+            result.UnionWith(_postings[sorted[i]]);
         return result;
     }
 
@@ -191,8 +202,9 @@ public sealed class MemoryIndex
         return texts.Where(t => t is not null).SelectMany(t => Tokenize(t!));
     }
 
-    // Turkish dotted capital I would otherwise lowercase to "i" + U+0307 and split the token.
-    internal static string Normalize(string s) => s.Replace('\u0130', 'i').ToLowerInvariant();
+    // Turkish: dotted capital İ would otherwise lowercase to "i" + U+0307 and split the token, and people type
+    // dotless ı for words stored with I (which lowercases to i): fold both to plain i.
+    internal static string Normalize(string s) => s.Replace('\u0130', 'i').ToLowerInvariant().Replace('\u0131', 'i');
 
     internal static IEnumerable<string> Tokenize(string text)
     {
