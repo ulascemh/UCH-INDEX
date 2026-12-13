@@ -49,13 +49,14 @@ public partial class App : Application
     {
         MainWindow? main = null;
         var clipboard = _secrets = new SecretClipboard(new WpfClipboard());
-        var dialogs = new WpfDialogs(() => main, clipboard);
+        // Dialogs belong to the window in front (e.g. the New Archive window), else the main window.
+        var dialogs = new WpfDialogs(() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? main, clipboard);
         var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
         var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
         main = new MainWindow(vm);
         main.NewArchiveRequested += () =>
         {
-            var wizard = new NewArchiveViewModel(_session!, dialogs, root => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace);
+            var wizard = new NewArchiveViewModel(_session!, dialogs, new ShellRecycler(), root => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace);
             new NewArchiveWindow(wizard) { Owner = main }.ShowDialog();
             vm.Refresh();
         };

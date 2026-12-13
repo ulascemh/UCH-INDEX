@@ -17,6 +17,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
     private readonly TempDir _rootSmall = new();
     private readonly AppSession _session;
     private readonly FakeDialogs _dialogs = new();
+    private readonly FakeRecycler _recycler = new();
 
     public NewArchiveViewModelTests()
     {
@@ -38,7 +39,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
 
     private long Free(string root) => root == _rootSmall.Path ? 100 : long.MaxValue / 2;
 
-    private NewArchiveViewModel Vm(Func<string, long>? free = null) => new(_session, _dialogs, free ?? Free, compressionLevel: 1);
+    private NewArchiveViewModel Vm(Func<string, long>? free = null) => new(_session, _dialogs, _recycler, free ?? Free, compressionLevel: 1);
 
     [Fact]
     public async Task Create_DisabledUntilFolderNameAndTarget()
@@ -75,11 +76,11 @@ public sealed class NewArchiveViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Types_AreResourceAndOther()
+    public void Types_AreMediaResourceOther()
     {
         var vm = Vm();
-        Assert.Equal([ArchiveType.Resource, ArchiveType.Other], vm.Types);
-        Assert.Equal(ArchiveType.Resource, vm.Type);
+        Assert.Equal([WizardType.Media, WizardType.Resource, WizardType.Other], vm.Types);
+        Assert.Equal(WizardType.Resource, vm.Type);
     }
 
     [Fact]
@@ -93,7 +94,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
         vm.Name = "Forest Pack";
         vm.Category = "Textures";
         vm.Description = "Mossy rocks";
-        vm.Type = ArchiveType.Other;
+        vm.Type = WizardType.Other;
         vm.Target = vm.Targets[0];
 
         await vm.CreateCommand.ExecuteAsync(null);
@@ -161,5 +162,151 @@ public sealed class NewArchiveViewModelTests : IDisposable
         await vm.PickFolderCommand.ExecuteAsync(null);
         Assert.All(vm.Targets, t => Assert.False(t.Enough));
         Assert.False(vm.CreateCommand.CanExecute(null));
+    }
+
+    private async Task<NewArchiveViewModel> PickAsync(string folder, WizardType type)
+    {
+        var vm = Vm();
+        vm.Type = type;
+        _dialogs.FolderToPick = folder;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        return vm;
+    }
+
+    [Fact]
+    public async Task Media_DetectsVideo_SetsSubtypeAndName()
+    {
+        using var media = new TempDir();
+        media.File("Holiday/clip.MP4", "not really a video");
+        var folder = Path.Combine(media.Path, "Holiday");
+        var vm = await PickAsync(folder, WizardType.Media);
+        Assert.Equal(Core.Media.MediaKind.Video, vm.DetectedMedia);
+        Assert.Equal(ArchiveType.Video, vm.MediaSubtype);
+        Assert.Equal("Holiday", vm.Name);
+        Assert.Equal("Video archive", vm.MediaMessage);
+        Assert.True(vm.CreateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Media_Both_CreateDisabledUntilSubtypeChosen()
+    {
+        using var media = new TempDir();
+        media.File("a.mkv", "v");
+        media.File("b.cbz", "m");
+        var vm = await PickAsync(media.Path, WizardType.Media);
+        Assert.Null(vm.MediaSubtype);
+        Assert.Equal("This folder has both videos and .cbz files: choose Video or Manga.", vm.MediaMessage);
+        Assert.False(vm.CreateCommand.CanExecute(null));
+        vm.MediaSubtype = ArchiveType.Manga;
+        Assert.True(vm.CreateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Media_None_ShowsMessage_CreateDisabled()
+    {
+        var vm = await PickAsync(_src.Path, WizardType.Media);
+        Assert.Equal("This folder has no video or .cbz files.", vm.MediaMessage);
+        Assert.False(vm.CreateCommand.CanExecute(null));
+        vm.Type = WizardType.Other;
+        Assert.True(vm.CreateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Media_Video_Create_StoresActorsStudioTags()
+    {
+        using var media = new TempDir();
+        media.File("clip.mp4", "not really a video");
+        var vm = await PickAsync(media.Path, WizardType.Media);
+        vm.Actors.Input = "Çağla Şen, Ann";
+        vm.Actors.AddCommand.Execute(null);
+        vm.Tags.Input = "beach";   // not added explicitly: Create picks up pending input
+        vm.Studio = "Studio X";
+        vm.Description = "Summer";
+
+        await vm.CreateCommand.ExecuteAsync(null);
+
+        Assert.Empty(_dialogs.Errors);
+        var rec = Assert.Single(_session.Archives).Record;
+        Assert.Equal(ArchiveType.Video, rec.Type);
+        Assert.Equal(["Çağla Şen", "Ann"], rec.Fields.Actors);
+        Assert.Equal(["beach"], rec.Fields.Tags);
+        Assert.Equal("Studio X", rec.Fields.Studio);
+        Assert.Equal("Summer", rec.Fields.Description);
+        Assert.Equal(["Çağla Şen"], _session.Index.Suggest(VocabKinds.Actor, "ça"));
+    }
+
+    private async Task ArchiveExistingAsync()
+    {
+        var vm = await PickAsync(_src.Path, WizardType.Resource);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Single(_session.Archives);
+    }
+
+    private async Task<(TempDir Dir, NewArchiveViewModel Vm)> PickWithDuplicateAsync()
+    {
+        await ArchiveExistingAsync();
+        var dir = new TempDir();
+        dir.File("copy-of-a.txt", "hello");
+        dir.File("fresh.txt", "fresh");
+        var vm = await PickAsync(dir.Path, WizardType.Resource);
+        vm.PreventDuplicates = true;
+        return (dir, vm);
+    }
+
+    [Fact]
+    public async Task Resource_PreventDuplicatesOff_NoDialog()
+    {
+        await ArchiveExistingAsync();
+        using var dir = new TempDir();
+        dir.File("copy-of-a.txt", "hello");
+        var vm = await PickAsync(dir.Path, WizardType.Resource);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Empty(_dialogs.DuplicateDialogs);
+        Assert.Equal(2, _session.Archives.Count);
+    }
+
+    [Fact]
+    public async Task Duplicates_Cancel_NothingCreated()
+    {
+        var (dir, vm) = await PickWithDuplicateAsync();
+        using var _ = dir;
+        _dialogs.OnDuplicates = _ => null;
+        await vm.CreateCommand.ExecuteAsync(null);
+        var shown = Assert.Single(_dialogs.DuplicateDialogs);
+        Assert.Equal("copy-of-a.txt", Assert.Single(shown).File.RelativePath);
+        Assert.Single(_session.Archives);
+        Assert.Empty(_recycler.Recycled);
+        Assert.Single(_dialogs.Passwords);
+        Assert.False(vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Duplicates_ExcludeAndRecycle_AfterCommitOnly()
+    {
+        var (dir, vm) = await PickWithDuplicateAsync();
+        using var _ = dir;
+        _dialogs.OnDuplicates = d => new DuplicateDecision(d.Select(x => x.File.RelativePath).ToHashSet(), true);
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Empty(_dialogs.Errors);
+        Assert.Equal(2, _session.Archives.Count);
+        var newest = _session.Archives.MaxBy(a => a.Record.Number)!;
+        Assert.Equal(["fresh.txt"], newest.Files.Select(f => f.File.RelativePath));
+        Assert.Equal([Path.Combine(dir.Path, "copy-of-a.txt")], _recycler.Recycled);
+    }
+
+    [Fact]
+    public async Task Duplicates_FailureAfterDecision_NothingRecycled()
+    {
+        var (dir, vm) = await PickWithDuplicateAsync();
+        using var _ = dir;
+        _dialogs.OnDuplicates = d =>
+        {
+            Directory.Delete(_rootBig.Path, true);
+            return new DuplicateDecision(d.Select(x => x.File.RelativePath).ToHashSet(), true);
+        };
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Contains("Target folder not found", Assert.Single(_dialogs.Errors));
+        Assert.Empty(_recycler.Recycled);
+        Assert.Single(_session.Archives);
     }
 }

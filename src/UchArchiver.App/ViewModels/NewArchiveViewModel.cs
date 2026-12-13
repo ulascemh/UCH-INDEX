@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using UchArchiver.App.Services;
 using UchArchiver.Core.Archive;
+using UchArchiver.Core.Media;
 using UchArchiver.Core.Model;
 
 namespace UchArchiver.App.ViewModels;
@@ -12,42 +13,86 @@ public sealed record TargetOption(string Root, long Free, bool Enough)
     public string Label => Enough ? $"{Root}   ({Format.Bytes(Free)} free)" : $"{Root}   ({Format.Bytes(Free)} free — not enough space)";
 }
 
-/// <summary>The New Archive window (Resource and Other archives).</summary>
+/// <summary>What the user picks in the wizard; Media becomes Video or Manga.</summary>
+public enum WizardType { Media, Resource, Other }
+
+/// <summary>The New Archive window.</summary>
 public sealed partial class NewArchiveViewModel : ObservableObject
 {
     private readonly AppSession _session;
     private readonly IDialogs _dialogs;
+    private readonly IFileRecycler _recycler;
     private readonly Func<string, long> _freeSpace;
     private readonly int _compressionLevel;
     private CancellationTokenSource? _cts;
     private bool _created;
 
-    public NewArchiveViewModel(AppSession session, IDialogs dialogs, Func<string, long> freeSpace, int compressionLevel = 9)
+    public NewArchiveViewModel(AppSession session, IDialogs dialogs, IFileRecycler recycler, Func<string, long> freeSpace,
+        int compressionLevel = 9)
     {
         _session = session;
         _dialogs = dialogs;
+        _recycler = recycler;
         _freeSpace = freeSpace;
         _compressionLevel = compressionLevel;
+        Actors = new ValueListViewModel(p => _session.Index.Suggest(VocabKinds.Actor, p));
+        Tags = new ValueListViewModel(p => _session.Index.Suggest(VocabKinds.Tag, p));
     }
 
     public event Action? Completed;
 
-    public IReadOnlyList<ArchiveType> Types { get; } = [ArchiveType.Resource, ArchiveType.Other];
+    public IReadOnlyList<WizardType> Types { get; } = [WizardType.Media, WizardType.Resource, WizardType.Other];
+    public IReadOnlyList<ArchiveType> MediaSubtypes { get; } = [ArchiveType.Video, ArchiveType.Manga];
     public ObservableCollection<TargetOption> Targets { get; } = [];
+    public ValueListViewModel Actors { get; }
+    public ValueListViewModel Tags { get; }
 
     [ObservableProperty] private string? _sourceFolder;
     [ObservableProperty] private long _sourceBytes;
-    [ObservableProperty] private ArchiveType _type = ArchiveType.Resource;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMedia), nameof(IsResourceLike), nameof(ShowVideoFields), nameof(ShowMangaFields))]
+    [NotifyCanExecuteChangedFor(nameof(CreateCommand))]
+    private WizardType _type = WizardType.Resource;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MediaMessage), nameof(ShowSubtypePicker))]
+    private MediaKind _detectedMedia;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowVideoFields), nameof(ShowMangaFields))]
+    [NotifyCanExecuteChangedFor(nameof(CreateCommand))]
+    private ArchiveType? _mediaSubtype;
+
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CreateCommand))] private string _name = "";
     [ObservableProperty] private string _category = "";
     [ObservableProperty] private string _description = "";
+    [ObservableProperty] private string _studio = "";
+    [ObservableProperty] private string _artist = "";
+    [ObservableProperty] private bool _preventDuplicates;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CreateCommand))] private TargetOption? _target;
     [ObservableProperty] private IReadOnlyList<string> _categorySuggestions = [];
+    [ObservableProperty] private IReadOnlyList<string> _studioSuggestions = [];
+    [ObservableProperty] private IReadOnlyList<string> _artistSuggestions = [];
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CreateCommand))] private bool _isBusy;
     [ObservableProperty] private string _stage = "";
     [ObservableProperty] private int _percent;
 
     public string SourceSummary => SourceFolder is null ? "No folder selected" : $"{SourceFolder}   ({Format.Bytes(SourceBytes)})";
+
+    public bool IsMedia => Type == WizardType.Media;
+    public bool IsResourceLike => !IsMedia;
+    public bool ShowSubtypePicker => DetectedMedia == MediaKind.Both;
+    public bool ShowVideoFields => IsMedia && MediaSubtype == ArchiveType.Video;
+    public bool ShowMangaFields => IsMedia && MediaSubtype == ArchiveType.Manga;
+
+    public string MediaMessage => SourceFolder is null ? "Choose a folder: the media type is detected from its files." : DetectedMedia switch
+    {
+        MediaKind.Video => "Video archive",
+        MediaKind.Manga => "Manga archive",
+        MediaKind.Both => "This folder has both videos and .cbz files: choose Video or Manga.",
+        _ => "This folder has no video or .cbz files.",
+    };
 
     [RelayCommand]
     private async Task PickFolderAsync()
@@ -60,7 +105,14 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         try
         {
             var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-            SourceBytes = await Task.Run(() => new DirectoryInfo(folder).EnumerateFiles("*", options).Sum(f => f.Length));
+            var (bytes, kind) = await Task.Run(() =>
+            {
+                var files = new DirectoryInfo(folder).EnumerateFiles("*", options).ToList();
+                return (files.Sum(f => f.Length), MediaDetector.Detect(files.Select(f => f.Name)));
+            });
+            SourceBytes = bytes;
+            DetectedMedia = kind;
+            MediaSubtype = kind switch { MediaKind.Video => ArchiveType.Video, MediaKind.Manga => ArchiveType.Manga, _ => null };
         }
         catch (Exception ex)
         {
@@ -75,6 +127,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         }
         if (string.IsNullOrWhiteSpace(Name)) Name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
         OnPropertyChanged(nameof(SourceSummary));
+        OnPropertyChanged(nameof(MediaMessage));
         RebuildTargets();
     }
 
@@ -93,32 +146,70 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         CreateCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnCategoryChanged(string value) =>
-        CategorySuggestions = _session.Index.Suggest(Core.Model.VocabKinds.Category, value);
+    partial void OnCategoryChanged(string value) => CategorySuggestions = _session.Index.Suggest(VocabKinds.Category, value);
+    partial void OnStudioChanged(string value) => StudioSuggestions = _session.Index.Suggest(VocabKinds.Studio, value);
+    partial void OnArtistChanged(string value) => ArtistSuggestions = _session.Index.Suggest(VocabKinds.Artist, value);
 
     private bool CanCreate() =>
-        !IsBusy && !_created && SourceFolder is not null && !string.IsNullOrWhiteSpace(Name) && Target is { Enough: true };
+        !IsBusy && !_created && SourceFolder is not null && !string.IsNullOrWhiteSpace(Name) && Target is { Enough: true }
+        && (!IsMedia || MediaSubtype is not null);
+
+    private ArchiveType ArchiveTypeToCreate => Type switch
+    {
+        WizardType.Media => MediaSubtype!.Value,
+        WizardType.Resource => ArchiveType.Resource,
+        _ => ArchiveType.Other,
+    };
+
+    private ArchiveFields BuildFields(ArchiveType type)
+    {
+        static string? Opt(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        Actors.AddCommand.Execute(null);
+        Tags.AddCommand.Execute(null);
+        return type switch
+        {
+            ArchiveType.Video => new ArchiveFields
+            {
+                Name = Name.Trim(), Actors = [.. Actors.Items], Studio = Opt(Studio), Tags = [.. Tags.Items], Description = Opt(Description),
+            },
+            ArchiveType.Manga => new ArchiveFields { Name = Name.Trim(), Artist = Opt(Artist), Tags = [.. Tags.Items] },
+            _ => new ArchiveFields { Name = Name.Trim(), Category = Opt(Category), Description = Opt(Description) },
+        };
+    }
 
     [RelayCommand(CanExecute = nameof(CanCreate))]
     private async Task CreateAsync()
     {
         IsBusy = true;
         _cts = new CancellationTokenSource();
-        var request = new ArchiveRequest(SourceFolder!, Target!.Root, Type, new ArchiveFields
-        {
-            Name = Name.Trim(),
-            Category = string.IsNullOrWhiteSpace(Category) ? null : Category.Trim(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-        }, CompressionLevel: _compressionLevel, KnownRoots: _session.Settings.Roots);
+        var type = ArchiveTypeToCreate;
+        var request = new ArchiveRequest(SourceFolder!, Target!.Root, type, BuildFields(type),
+            CompressionLevel: _compressionLevel, KnownRoots: _session.Settings.Roots,
+            CheckDuplicates: IsResourceLike && PreventDuplicates);
         var progress = new Progress<JobProgress>(p => { Stage = p.Stage; Percent = p.Percent; });
 
         try
         {
             var job = new ArchiveJob(_session.Vault, _session.Repo, new SevenZip(ToolPaths.SevenZipExe()), _session.Log, _freeSpace);
             var token = _cts.Token;
-            var result = await Task.Run(() => job.RunAsync(request, progress, token), token);
+            var scan = await Task.Run(() => job.ScanAsync(request, progress, token), token);
+
+            DuplicateDecision? decision = null;
+            if (scan.Duplicates.Count > 0)
+            {
+                decision = _dialogs.ResolveDuplicates(scan.Duplicates);
+                if (decision is null)
+                {
+                    _session.Log.Info("Archive cancelled at the duplicates check");
+                    return;
+                }
+                request = request with { ExcludedRelativePaths = decision.Excluded };
+            }
+
+            var result = await Task.Run(() => job.RunAsync(request, progress, token, scan), token);
             _session.Reload();
             _created = true;
+            if (decision is { RecycleExcluded: true }) RecycleExcluded(request.SourceFolder, decision.Excluded);
             IsBusy = false;
             _dialogs.ShowPassword(result.Number, result.Password);
             Completed?.Invoke();
@@ -136,6 +227,24 @@ public sealed partial class NewArchiveViewModel : ObservableObject
             IsBusy = false;
             _cts.Dispose();
             _cts = null;
+        }
+    }
+
+    /// <summary>Only called after the new archive is committed to the vault.</summary>
+    private void RecycleExcluded(string sourceFolder, IReadOnlySet<string> excluded)
+    {
+        foreach (var rel in excluded.Order(StringComparer.Ordinal))
+        {
+            var path = Path.Combine(sourceFolder, rel.Replace('/', Path.DirectorySeparatorChar));
+            try
+            {
+                _recycler.Recycle(path);
+                _session.Log.Info($"Sent to Recycle Bin: {path}");
+            }
+            catch (Exception ex)
+            {
+                _session.Log.Warn($"Could not send {path} to the Recycle Bin: {ex.Message}");
+            }
         }
     }
 

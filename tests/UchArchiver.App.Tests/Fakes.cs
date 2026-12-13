@@ -1,5 +1,6 @@
 using UchArchiver.App.Services;
 using UchArchiver.Core.Archive;
+using UchArchiver.Core.Model;
 
 namespace UchArchiver.App.Tests;
 
@@ -14,6 +15,24 @@ internal sealed class FakeDialogs : IDialogs
     public void ShowPassword(int number, string password) => Passwords.Add((number, password));
     public void Error(string message) => Errors.Add(message);
     public bool Confirm(string message) => ConfirmAnswer;
+
+    /// <summary>Answers the duplicates dialog; default excludes every duplicate without recycling.</summary>
+    public Func<IReadOnlyList<DuplicateFile>, DuplicateDecision?> OnDuplicates { get; set; } =
+        d => new DuplicateDecision(d.Select(x => x.File.RelativePath).ToHashSet(), false);
+
+    public List<IReadOnlyList<DuplicateFile>> DuplicateDialogs { get; } = [];
+
+    public DuplicateDecision? ResolveDuplicates(IReadOnlyList<DuplicateFile> duplicates)
+    {
+        DuplicateDialogs.Add(duplicates);
+        return OnDuplicates(duplicates);
+    }
+}
+
+internal sealed class FakeRecycler : IFileRecycler
+{
+    public List<string> Recycled { get; } = [];
+    public void Recycle(string path) => Recycled.Add(path);
 }
 
 internal sealed class FakeClipboard : IClipboard

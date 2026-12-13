@@ -158,9 +158,11 @@ public class SevenZipTests
     {
         using var src = new TempDir();
         using var outDir = new TempDir();
+        using var listDir = new TempDir();
         src.File("a.txt", "a");
-        var before = Directory.GetFiles(Path.GetTempPath(), "uch-list-*").Length;
-        await Zip.CreateAsync(outDir.Path, "00007", src.Path, ["a.txt"], Pw, 4294967295, 1, null, CancellationToken.None);
-        Assert.Equal(before, Directory.GetFiles(Path.GetTempPath(), "uch-list-*").Length);
+        // A private list-file folder: other test processes create list files in %TEMP% concurrently.
+        var zip = new SevenZip(ToolPaths.SevenZipExe(), listDir.Path);
+        await zip.CreateAsync(outDir.Path, "00007", src.Path, ["a.txt"], Pw, 4294967295, 1, null, CancellationToken.None);
+        Assert.Empty(Directory.GetFiles(listDir.Path));
     }
 }

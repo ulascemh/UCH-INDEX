@@ -6,7 +6,8 @@ using System.Text.RegularExpressions;
 namespace UchArchiver.Core.Archive;
 
 /// <summary>Drives 7z.exe to create FAT32-sized multi-volume archives and to verify them.</summary>
-public sealed partial class SevenZip(string exePath)
+/// <param name="listFileDir">Folder for the temporary file list (default: the user's temp folder).</param>
+public sealed partial class SevenZip(string exePath, string? listFileDir = null)
 {
     public string ExePath { get; } = exePath;
 
@@ -18,7 +19,7 @@ public sealed partial class SevenZip(string exePath)
     public async Task CreateAsync(string outputDir, string baseName, string sourceDir, IReadOnlyList<string> relativePaths,
         string password, long volumeBytes, int level, IProgress<int>? percent, CancellationToken ct)
     {
-        var listFile = Path.Combine(Path.GetTempPath(), $"uch-list-{Guid.NewGuid():N}.txt");
+        var listFile = Path.Combine(listFileDir ?? Path.GetTempPath(), $"uch-list-{Guid.NewGuid():N}.txt");
         try
         {
             // 7-Zip trims whitespace from unquoted list-file lines; quoting keeps names like " lead.txt" intact
