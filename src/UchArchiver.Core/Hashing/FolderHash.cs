@@ -42,6 +42,17 @@ public static class FolderHash
         return results.OrderBy(f => f.RelativePath, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>Relative paths ('/' separators, ordinal order) of folders under root that contain nothing.</summary>
+    public static IReadOnlyList<string> EmptyDirectories(string root)
+    {
+        var full = Path.GetFullPath(root);
+        return Directory.EnumerateDirectories(full, "*", SearchOption.AllDirectories)
+            .Where(d => !Directory.EnumerateFileSystemEntries(d).Any())
+            .Select(d => Path.GetRelativePath(full, d).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
     /// <summary>
     /// One file: that file's SHA3-256. Several files: SHA3-256 over the ordinal-sorted lines
     /// "{relativePath}\0{size}\0{hex sha3}\n".

@@ -21,7 +21,9 @@ public sealed partial class SevenZip(string exePath)
         var listFile = Path.Combine(Path.GetTempPath(), $"uch-list-{Guid.NewGuid():N}.txt");
         try
         {
-            await File.WriteAllLinesAsync(listFile, relativePaths.Select(p => p.Replace('/', '\\')), new UTF8Encoding(false), ct);
+            // 7-Zip trims whitespace from unquoted list-file lines; quoting keeps names like " lead.txt" intact
+            // (Windows file names cannot contain '"').
+            await File.WriteAllLinesAsync(listFile, relativePaths.Select(p => "\"" + p.Replace('/', '\\') + "\""), new UTF8Encoding(false), ct);
             string[] args =
             [
                 "a", "-t7z", $"-mx={level.ToString(CultureInfo.InvariantCulture)}", "-m0=lzma2", "-mhe=on",

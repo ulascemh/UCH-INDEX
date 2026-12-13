@@ -30,6 +30,13 @@ public sealed class ConsoleLog
             _entries.Enqueue(entry);
             while (_entries.Count > Capacity) _entries.Dequeue();
         }
-        Written?.Invoke(entry);
+        var handlers = Written;
+        if (handlers is null) return;
+        // A failing subscriber (e.g. a UI handler) must never break the operation that is logging.
+        foreach (var h in handlers.GetInvocationList().Cast<Action<LogEntry>>())
+        {
+            try { h(entry); }
+            catch (Exception) { }
+        }
     }
 }

@@ -26,4 +26,16 @@ public class ConsoleLogTests
         Assert.Equal("m10", snap[0].Message);
         Assert.Equal("m5009", snap[^1].Message);
     }
+
+    [Fact]
+    public void SubscriberThrows_DoesNotPropagate_OthersStillCalled()
+    {
+        var log = new ConsoleLog();
+        var called = false;
+        log.Written += _ => throw new InvalidOperationException("bad subscriber");
+        log.Written += _ => called = true;
+        log.Info("x");
+        Assert.True(called);
+        Assert.Equal("x", Assert.Single(log.Snapshot()).Message);
+    }
 }

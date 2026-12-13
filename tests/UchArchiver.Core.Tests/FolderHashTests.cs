@@ -88,4 +88,15 @@ public class FolderHashTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             FolderHash.HashFolderAsync(t.Path, null, null, cts.Token));
     }
+
+    [Fact]
+    public void EmptyDirectories_FindsLeafEmptyFolders()
+    {
+        using var t = new TempDir();
+        t.File("a.txt", "a");
+        Directory.CreateDirectory(Path.Combine(t.Path, "logs"));
+        Directory.CreateDirectory(Path.Combine(t.Path, "x", "y"));
+        Directory.CreateDirectory(Path.Combine(t.Path, "Çağrı boş"));
+        Assert.Equal(["logs", "x/y", "Çağrı boş"], FolderHash.EmptyDirectories(t.Path));
+    }
 }

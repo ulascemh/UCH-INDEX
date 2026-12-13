@@ -181,4 +181,41 @@ public sealed class ArchiveJobTests : IDisposable
         await Job().RunAsync(Req(), new SyncProgress<JobProgress>(p => { lock (stages) if (stages.LastOrDefault() != p.Stage) stages.Add(p.Stage); }), CancellationToken.None);
         Assert.Equal(["Hashing", "Compressing", "Verifying", "Saving"], stages);
     }
+
+    [Fact]
+    public async Task Run_HandlerThrowsAfterCommit_KeepsArchive()
+    {
+        _src.File("a.txt", "a");
+        var progress = new SyncProgress<JobProgress>(p =>
+        {
+            if (p.Stage == "Saving" && p.Percent == 100) throw new InvalidOperationException("UI handler failure");
+        });
+        var result = await Job().RunAsync(Req(), progress, CancellationToken.None);
+        Assert.Equal(["00001.001"], TargetFiles());
+        Assert.Equal(result.ArchiveId, Assert.Single(_repo.LoadAll()).Id);
+    }
+
+    [Fact]
+    public async Task Run_EmptySubfolders_PreservedInArchive_AndRecorded()
+    {
+        _src.File("a.txt", "a");
+        Directory.CreateDirectory(Path.Combine(_src.Path, "logs"));
+        Directory.CreateDirectory(Path.Combine(_src.Path, "x", "y"));
+        var result = await Job().RunAsync(Req(), null, CancellationToken.None);
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.Contains("Path = logs\r\n", listing.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+        Assert.Contains("Path = x\\y", listing);
+        Assert.Equal(["logs", "x/y"], Assert.Single(_repo.LoadAll()).Record.EmptyDirectories);
+    }
+
+    [Fact]
+    public async Task Run_LeadingSpaceFileName_Archived()
+    {
+        _src.File(" lead.txt", "l");
+        _src.File(Path.Combine(" sp dir", "in", " z.txt"), "z");
+        var result = await Job().RunAsync(Req(), null, CancellationToken.None);
+        var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
+        Assert.Contains("Path =  lead.txt", listing);
+        Assert.Contains(@"Path =  sp dir\in\ z.txt", listing);
+    }
 }

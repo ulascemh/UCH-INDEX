@@ -20,8 +20,12 @@ public sealed record ArchiveFields
     public IReadOnlyList<string> Tags { get; init; } = [];
 }
 
+/// <summary>EmptyDirectories: relative paths ('/' separators) of empty folders stored in the archive.</summary>
 public sealed record ArchiveRecord(int Number, ArchiveType Type, string Root, long TotalBytes, int Volumes,
-    DateTimeOffset Created, ArchiveFields Fields);
+    DateTimeOffset Created, ArchiveFields Fields)
+{
+    public IReadOnlyList<string> EmptyDirectories { get; init; } = [];
+}
 
 public sealed record StoredFile(long Id, HashedFile File);
 

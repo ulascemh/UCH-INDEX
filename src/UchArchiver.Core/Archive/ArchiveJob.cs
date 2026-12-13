@@ -45,6 +45,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         var files = await FolderHash.HashFolderAsync(req.SourceFolder, req.ExcludedRelativePaths, hashProgress, ct);
         var password = Keyed.ArchivePassword(vault.Key, FolderHash.ContentHash(files));
         var totalBytes = files.Sum(f => f.Size);
+        var emptyDirs = FolderHash.EmptyDirectories(req.SourceFolder);
         log.Info($"Hashed {files.Count:N0} files, {totalBytes:N0} bytes");
 
         var required = VolumePlanner.RequiredFreeBytes(totalBytes);
@@ -56,12 +57,13 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         if (ArchiveName.ExistingVolumes(req.TargetRoot, number).Any())
             throw new IOException($"Archive {baseName} already exists in {req.TargetRoot}.");
 
+        var committed = false;
         try
         {
             log.Info($"Compressing into {Path.Combine(req.TargetRoot, ArchiveName.FirstVolume(number))}");
             progress?.Report(new JobProgress("Compressing", 0));
             var zipProgress = progress is null ? null : new InlineProgress<int>(p => progress.Report(new JobProgress("Compressing", p)));
-            await sevenZip.CreateAsync(req.TargetRoot, baseName, req.SourceFolder, files.Select(f => f.RelativePath).ToList(),
+            await sevenZip.CreateAsync(req.TargetRoot, baseName, req.SourceFolder, [.. files.Select(f => f.RelativePath), .. emptyDirs],
                 password, req.VolumeBytes, req.CompressionLevel, zipProgress, ct);
 
             log.Info($"Verifying archive {baseName}");
@@ -73,13 +75,19 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             ct.ThrowIfCancellationRequested();
             progress?.Report(new JobProgress("Saving", 0));
             var volumes = ArchiveName.ExistingVolumes(req.TargetRoot, number).Order(StringComparer.Ordinal).ToList();
-            var record = new ArchiveRecord(number, req.Type, req.TargetRoot, totalBytes, volumes.Count, DateTimeOffset.Now, req.Fields);
+            var record = new ArchiveRecord(number, req.Type, req.TargetRoot, totalBytes, volumes.Count, DateTimeOffset.Now, req.Fields)
+            {
+                EmptyDirectories = emptyDirs,
+            };
             var id = repo.AddArchive(record, files, password);
-            progress?.Report(new JobProgress("Saving", 100));
+            committed = true;
+            var result = new ArchiveResult(id, number, password, volumes);
+            // The archive is recorded: a failing progress handler must not undo it.
+            try { progress?.Report(new JobProgress("Saving", 100)); } catch (Exception) { }
             log.Info($"Archive {baseName} saved: {volumes.Count} volume(s), {files.Count:N0} files");
-            return new ArchiveResult(id, number, password, volumes);
+            return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!committed)
         {
             await DeleteVolumesAsync(req.TargetRoot, number);
             if (ex is OperationCanceledException) log.Warn($"Archive {baseName} cancelled; partial files removed");
