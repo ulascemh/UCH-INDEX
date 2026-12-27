@@ -45,6 +45,10 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
     /// <summary>The background load, once started.</summary>
     public Task? ThumbnailLoad { get; private set; }
 
+    public long Id { get; } = file.Id;
+
+    public bool HasThumbnail { get; } = file.HasThumbnail;
+
     public string Name { get; } = file.File.RelativePath;
 
     public string Info { get; } = file.File.Video is { } v

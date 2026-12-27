@@ -36,6 +36,12 @@ public partial class MainWindow : Window
         _ => null,
     };
 
+    private void OnPictureClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is MediaFileItem item && _vm.CreateViewer(item) is { } viewer)
+            new ImageViewerWindow(viewer) { Owner = this }.ShowDialog();
+    }
+
     private void OnShowDetails(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is SearchResult r) _vm.ShowDetailsCommand.Execute(r);

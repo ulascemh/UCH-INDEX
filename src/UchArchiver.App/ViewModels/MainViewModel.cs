@@ -144,6 +144,16 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>A viewer opened at this file's picture, over all pictures of its archive; null when it has none.</summary>
+    public ImageViewerViewModel? CreateViewer(MediaFileItem item)
+    {
+        if (!item.HasThumbnail) return null;
+        var archive = _session.Archives.FirstOrDefault(a => a.Files.Any(f => f.Id == item.Id));
+        if (archive is null) return null;
+        var pictures = archive.Files.Where(f => f.HasThumbnail).Select(f => new ViewerPicture(f.Id, f.File.RelativePath)).ToList();
+        return new ImageViewerViewModel(pictures, pictures.FindIndex(p => p.Id == item.Id), _session.Repo.LoadImage);
+    }
+
     /// <summary>Leaves the search and shows the archive in the tree and the details panel.</summary>
     [RelayCommand]
     private void ShowDetails(SearchResult? result)

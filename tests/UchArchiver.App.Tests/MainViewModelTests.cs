@@ -404,6 +404,75 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Viewer_CoversAllPicturesOfTheSameArchive()
+    {
+        AddVideos(5, "Other", 2, 2);
+        AddVideos(6, "Holiday", 60, 55);
+        var vm = Vm();
+        vm.SearchText = "clip04";
+        var viewer = vm.CreateViewer(Assert.Single(vm.SearchResults).Previews[0])!;
+        Assert.Equal("clip04.mp4", viewer.Name);
+        // Beyond the 50 files listed in the details, but only files that have a picture.
+        Assert.Equal("5 / 55", viewer.Position);
+        await viewer.Loading;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MainWindow_ClickingAPicture_OpensTheViewer(bool fromSearch) => ImageViewerTests.OnSta(() =>
+    {
+        var file = new HashedFile("clip.mp4", 1, new byte[32]);
+        _session.Repo.AddArchive(new ArchiveRecord(7, ArchiveType.Video, _root.Path, 1, 1, DateTimeOffset.Now, new ArchiveFields { Name = "Clips" }),
+            [file], "pw", new Dictionary<string, byte[]> { ["clip.mp4"] = ImageViewerTests.Jpeg(1280, 1080) },
+            new Dictionary<string, byte[]> { ["clip.mp4"] = ImageViewerTests.Jpeg(5120, 4320) });
+        _session.Reload();
+        var vm = Vm();
+        if (fromSearch) vm.SearchText = "clips"; else vm.Selected = vm.Roots[0].Children.Single(c => c.Archive.Number == 7);
+        var main = new Views.MainWindow(vm);
+        main.Show();
+        System.Windows.Controls.Button? picture = null;
+        ImageViewerTests.Wait(() => (picture = Descendants(main).OfType<System.Windows.Controls.Button>()
+            .FirstOrDefault(b => b.DataContext is MediaFileItem && b.ActualWidth > 100 && b.IsVisible)) is not null);
+
+        // The viewer is modal, so it is checked and closed from inside its message loop.
+        var pixels = 0;
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        timer.Tick += (_, _) =>
+        {
+            if (main.OwnedWindows.OfType<Views.ImageViewerWindow>().FirstOrDefault() is not { Picture.Source: System.Windows.Media.Imaging.BitmapSource s } viewer) return;
+            timer.Stop();
+            pixels = s.PixelWidth;
+            ImageViewerTests.Press(viewer, System.Windows.Input.Key.Escape);
+        };
+        timer.Start();
+        picture!.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(5120, pixels);
+        main.Close();
+    });
+
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var d in Descendants(child)) yield return d;
+        }
+    }
+
+    [Fact]
+    public void Viewer_FileWithoutPicture_IsNotOpened()
+    {
+        AddVideos(6, "Holiday", 2, 1);
+        var vm = Vm();
+        vm.Selected = vm.Roots[0].Children.Single(c => c.Archive.Number == 6);
+        Assert.True(vm.Details!.Media[0].HasThumbnail);
+        Assert.False(vm.Details.Media[1].HasThumbnail);
+        Assert.Null(vm.CreateViewer(vm.Details.Media[1]));
+    }
+
+    [Fact]
     public void Search_MatchedMediaFiles_PreviewedFirst()
     {
         AddVideos(6, "Holiday", 6, 6);
