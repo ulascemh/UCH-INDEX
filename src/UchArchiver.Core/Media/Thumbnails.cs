@@ -32,6 +32,7 @@ public static class Thumbnails
         try
         {
             var grabbed = 0;
+            var scale = FullFrameScale;
             for (var i = 0; i < count; i++)
             {
                 var t = Math.Max(0, durationSeconds) * (i + 0.5) / count;
@@ -40,10 +41,16 @@ public static class Thumbnails
                     var frame = await FfmpegRunner.RunAsync(ffmpegExe,
                         ["-hide_banner", "-loglevel", "error", "-ss", t.ToString("0.###", CultureInfo.InvariantCulture), "-i", file,
                          "-frames:v", "1", "-an", "-sn",
-                         "-vf", $"scale='trunc(iw*sar/2)*2':ih,setsar=1,scale={FullFrameScale}",
+                         "-vf", $"scale='trunc(iw*sar/2)*2':ih,setsar=1,scale={scale}",
                          "-c:v", "bmp", "-f", "image2", "pipe:1"], Timeout, ct);
                     if (frame.Length == 0) continue;
                     await File.WriteAllBytesAsync(Path.Combine(dir, $"f{grabbed:00}.bmp"), frame, ct);
+                    // All tiles must have one size, even when the video changes resolution partway through.
+                    if (grabbed == 0)
+                    {
+                        var (w, h) = (BitConverter.ToInt32(frame, 18), Math.Abs(BitConverter.ToInt32(frame, 22)));
+                        scale = $"{w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
+                    }
                     grabbed++;
                 }
                 catch (InvalidOperationException)

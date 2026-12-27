@@ -435,6 +435,13 @@ public sealed class MainViewModelTests : IDisposable
         ImageViewerTests.Wait(() => (picture = Descendants(main).OfType<System.Windows.Controls.Button>()
             .FirstOrDefault(b => b.DataContext is MediaFileItem && b.ActualWidth > 100 && b.IsVisible)) is not null);
 
+        if (fromSearch) Assert.StartsWith(((MediaFileItem)picture!.DataContext).Info, (string)picture.ToolTip);
+        // Focusing a picture must not scroll the page under it.
+        var scrolls = 0;
+        main.AddHandler(System.Windows.FrameworkElement.RequestBringIntoViewEvent, new System.Windows.RequestBringIntoViewEventHandler((_, _) => scrolls++));
+        picture!.BringIntoView();
+        Assert.Equal(0, scrolls);
+
         // The viewer is modal, so it is checked and closed from inside its message loop.
         var pixels = 0;
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };

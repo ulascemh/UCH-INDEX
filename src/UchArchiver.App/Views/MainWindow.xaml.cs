@@ -36,6 +36,9 @@ public partial class MainWindow : Window
         _ => null,
     };
 
+    /// <summary>Clicking a partly visible picture focuses it; the page should not jump because of that.</summary>
+    private void OnPictureBringIntoView(object sender, RequestBringIntoViewEventArgs e) => e.Handled = true;
+
     private void OnPictureClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is MediaFileItem item && _vm.CreateViewer(item) is { } viewer)

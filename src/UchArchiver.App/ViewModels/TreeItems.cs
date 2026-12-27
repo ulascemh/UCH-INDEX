@@ -56,6 +56,8 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
             $"{v.FrameRate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} fps")
         : Format.Bytes(file.File.Size);
 
+    public string InfoToolTip => Info + Environment.NewLine + "Click to enlarge";
+
     public byte[]? Thumbnail
     {
         get

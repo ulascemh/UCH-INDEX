@@ -13,6 +13,7 @@
             <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="ToolTip" Value="Click to enlarge" />
+            <EventSetter Event="RequestBringIntoView" Handler="OnPictureBringIntoView" />
             <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
             <Setter Property="Visibility" Value="{Binding HasThumbnail, Converter={StaticResource BoolToVis}}" />
             <Setter Property="Template">
@@ -211,7 +212,8 @@
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <StackPanel Width="300" Margin="0,0,10,8" ToolTip="{Binding Info}">
-                                                            <Button Style="{StaticResource PictureButton}" Click="OnPictureClick">
+                                                            <Button Style="{StaticResource PictureButton}" Click="OnPictureClick"
+                                                                    ToolTip="{Binding InfoToolTip, Mode=OneTime}">
                                                                 <Image Source="{Binding Thumbnail, Converter={StaticResource BytesToImage}}"
                                                                        MaxHeight="260" HorizontalAlignment="Left" Stretch="Uniform" />
                                                             </Button>

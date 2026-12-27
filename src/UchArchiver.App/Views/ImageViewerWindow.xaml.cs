@@ -10,6 +10,7 @@ public partial class ImageViewerWindow : Window
 {
     private readonly ImageViewerViewModel _vm;
     private Point? _dragFrom;
+    private bool _pressedHere;
 
     public ImageViewerWindow(ImageViewerViewModel vm)
     {
@@ -61,7 +62,10 @@ public partial class ImageViewerWindow : Window
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
         var at = e.GetPosition(Viewport);
-        if (e.ClickCount == 2)
+        // The second click of a double-click on the thumbnail lands here: only count clicks that began in the viewer.
+        var pressedBefore = _pressedHere;
+        _pressedHere = true;
+        if (e.ClickCount == 2 && pressedBefore)
         {
             Zoom.ToggleActual(at.X, at.Y);
             Place();

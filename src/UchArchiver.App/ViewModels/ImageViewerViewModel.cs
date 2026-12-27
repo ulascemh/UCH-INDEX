@@ -14,6 +14,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject
     private readonly IReadOnlyList<ViewerPicture> _pictures;
     private readonly Func<long, byte[]?> _load;
     private int _index;
+    private int _request;
 
     public ImageViewerViewModel(IReadOnlyList<ViewerPicture> pictures, int index, Func<long, byte[]?> load)
     {
@@ -56,7 +57,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject
 
     private async Task LoadAsync()
     {
-        var index = _index;
+        var request = Interlocked.Increment(ref _request);
+        var id = _pictures[_index].Id;
         Image = null;
         Message = null;
         IsLoading = true;
@@ -66,15 +68,16 @@ public sealed partial class ImageViewerViewModel : ObservableObject
             image = await Task.Run(() =>
             {
                 // Skipped over while waiting for a thread: do not read it at all.
-                if (index != Volatile.Read(ref _index)) return null;
-                return _load(_pictures[index].Id) is { } bytes ? Decode(bytes) : null;
+                if (request != Volatile.Read(ref _request)) return null;
+                var bytes = _load(id);
+                return bytes is null || request != Volatile.Read(ref _request) ? null : Decode(bytes);
             });
         }
         catch (Exception)
         {
             // Damaged data, a disk error, not enough memory…: the viewer says so and stays usable.
         }
-        if (index != _index) return;
+        if (request != _request) return;
         Image = image;
         Message = image is null ? "This picture could not be opened." : null;
         IsLoading = false;

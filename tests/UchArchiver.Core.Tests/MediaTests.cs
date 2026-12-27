@@ -80,6 +80,26 @@ public sealed class MediaTests(MediaFixture media) : IClassFixture<MediaFixture>
     }
 
     [Fact]
+    public async Task VideoSheet_ResolutionChangesPartway_AllTilesFilled()
+    {
+        // 5 s of red at 640x360, then 5 s of blue at 1280x720.
+        foreach (var (name, color, size) in new[] { ("a", "red", "640x360"), ("b", "blue", "1280x720") })
+            MediaFixture.Ffmpeg(["-f", "lavfi", "-i", $"color={color}:duration=5:size={size}:rate=25", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "5", "-bf", "0", Path.Combine(_t.Path, name + ".ts")]);
+        var list = _t.File("list.txt", "file 'a.ts'\nfile 'b.ts'\n");
+        var clip = Path.Combine(_t.Path, "joined.ts");
+        MediaFixture.Ffmpeg(["-f", "concat", "-i", list, "-c", "copy", clip]);
+
+        var sheet = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), clip, 10, CancellationToken.None);
+        foreach (var jpeg in new[] { sheet.Preview, sheet.Full })
+        {
+            // The third tile of the fifth row, as one averaged pixel.
+            var pixel = Path.Combine(_t.Path, "pixel.rgb");
+            MediaFixture.Ffmpeg(["-i", _t.File("sheet.jpg", jpeg), "-vf", "crop=iw/4:ih/6:iw/2:ih*4/6,scale=1:1:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", pixel]);
+            Assert.True(File.ReadAllBytes(pixel)[2] > 200);
+        }
+    }
+
+    [Fact]
     public async Task Cover_PreviewIs480Wide_FullKeepsItsSize()
     {
         var cover = await Thumbnails.CoverAsync(ToolPaths.FfmpegExe(), media.Cover, CancellationToken.None);

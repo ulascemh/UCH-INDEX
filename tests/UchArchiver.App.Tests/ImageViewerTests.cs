@@ -72,6 +72,32 @@ public class ImageViewerTests
     }
 
     [Fact]
+    public async Task LeavingAndComingBack_OldLoadDoesNotTouchTheNewOne()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var calls = 0;
+        var vm = Viewer(0, id =>
+        {
+            if (id != 1 || Interlocked.Increment(ref calls) > 1) return Jpeg(10, 10);
+            started.Set();
+            gate.Wait();
+            return null;
+        });
+        var first = vm.Loading;
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        vm.NextCommand.Execute(null);
+        vm.PreviousCommand.Execute(null);
+        await vm.Loading;
+        var shown = vm.Image;
+        gate.Set();
+        await first;
+        Assert.NotNull(shown);
+        Assert.Same(shown, vm.Image);
+        Assert.Null(vm.Message);
+    }
+
+    [Fact]
     public async Task UnreadablePicture_ShowsMessage_AndNavigationStillWorks()
     {
         var vm = Viewer(0, id => id switch { 1 => [1, 2, 3], 2 => throw new IOException("disk"), _ => Jpeg(5, 5) });
@@ -91,6 +117,7 @@ public class ImageViewerTests
     public void Window_FitsZoomsNavigatesAndCloses() => OnSta(() =>
     {
         var window = new ImageViewerWindow(Viewer(0, id => Jpeg(id == 1 ? 3000 : 1500, 3000)));
+        Assert.True(window.ShowInTaskbar);
         window.Show();
         Wait(() => window.Zoom.Scale > 0 && window.Picture.Source is not null);
         // Embedded 300 dpi must not matter: the picture is laid out by its pixels.
