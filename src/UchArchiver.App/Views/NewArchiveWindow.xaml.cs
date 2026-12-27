@@ -20,6 +20,11 @@ public partial class NewArchiveWindow : Window
         if (!_vm.IsBusy) new NoteEditorWindow(_vm.CreateNoteEditor()) { Owner = this }.ShowDialog();
     }
 
+    private void OnTagFiles(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsBusy) new FileTagsWindow(_vm.CreateFileTagsEditor()) { Owner = this }.ShowDialog();
+    }
+
     private void OnCancel(object sender, RoutedEventArgs e)
     {
         if (_vm.IsBusy) _vm.CancelCommand.Execute(null);

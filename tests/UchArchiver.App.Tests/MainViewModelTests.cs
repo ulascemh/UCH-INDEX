@@ -253,6 +253,75 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Equal(10, _session.Vault.NextArchiveNumber());
     }
 
+    private long AddManga(int files, Func<int, string[]> tags, Func<int, bool>? cover = null)
+    {
+        var list = Enumerable.Range(0, files).Select(i => new HashedFile($"book{i:00}.cbz", 1, [(byte)i, .. new byte[31]]) { Tags = tags(i) }).ToList();
+        var id = _session.Repo.AddArchive(new ArchiveRecord(8, ArchiveType.Manga, _missingRoot, 1, 1, DateTimeOffset.Now,
+            new ArchiveFields { Name = "Works", Artist = "Mika" }), list, "pw",
+            list.Where((_, i) => cover?.Invoke(i) ?? true).ToDictionary(f => f.RelativePath, f => new byte[] { 1 }));
+        _session.Reload();
+        return id;
+    }
+
+    [Fact]
+    public void Search_FileTag_ShowsOnlyThoseFiles_WithCoversAndTags()
+    {
+        AddManga(10, i => i is 3 or 7 ? ["doujinshi", "color"] : ["manga"]);
+        var vm = Vm();
+        vm.SearchText = "doujinshi";
+        var r = Assert.Single(vm.SearchResults);
+        Assert.Equal(["book03.cbz", "book07.cbz"], r.MatchedFiles);
+        Assert.Equal(["book03.cbz", "book07.cbz"], r.Previews.Select(p => p.Name));
+        Assert.Equal("doujinshi, color", r.Previews[0].Tags);
+        Assert.Null(r.MoreText);
+    }
+
+    [Fact]
+    public void Search_FileTag_MatchWithoutCover_ShowsNoOtherCover()
+    {
+        AddManga(5, i => i == 4 ? ["photoset"] : [], cover: i => i != 4);
+        var vm = Vm();
+        vm.SearchText = "tag:photoset";
+        var r = Assert.Single(vm.SearchResults);
+        Assert.Equal(["book04.cbz"], r.MatchedFiles);
+        Assert.Empty(r.Previews);
+    }
+
+    [Fact]
+    public void Search_FileTag_ManyMatches_SaysHowManyMore()
+    {
+        AddManga(30, _ => ["manga"]);
+        var vm = Vm();
+        vm.SearchText = "tag:manga";
+        var r = Assert.Single(vm.SearchResults);
+        Assert.Equal((20, 20, "…and 10 more file(s)"), (r.MatchedFiles.Count, r.Previews.Count, r.MoreText));
+    }
+
+    [Fact]
+    public async Task EditFileTags_LocationUnplugged_SavesAndShows()
+    {
+        AddManga(2, _ => []);
+        var vm = Vm();
+        vm.Selected = vm.Roots[1].Children.Single(c => c.Archive.Number == 8);
+        Assert.True(vm.CanEditFileTags);
+        var editor = vm.CreateFileTagsEditor(vm.Selected)!;
+        editor.Files[1].IsSelected = true;
+        editor.Input = "artbook";
+        await editor.SaveCommand.ExecuteAsync(null);
+        await vm.FileTagsClosedAsync(editor);
+        Assert.Equal([null, "artbook"], vm.Details!.Media.Select(m => m.Tags));
+        vm.SearchText = "artbook";
+        Assert.Equal(["book01.cbz"], Assert.Single(vm.SearchResults).MatchedFiles);
+    }
+
+    [Fact]
+    public void EditFileTags_OnlyMediaArchives()
+    {
+        var vm = Vm();
+        Assert.All(vm.Roots.SelectMany(r => r.Children), c => Assert.False(c.CanEditFileTags));
+        Assert.Null(vm.CreateFileTagsEditor(Ok(vm)));
+    }
+
     [Fact]
     public void Menu_RemoveOnlyWhenMissingOnAConnectedLocation_ChangeNumberOnlyWhenFound()
     {

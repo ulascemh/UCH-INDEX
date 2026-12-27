@@ -24,6 +24,17 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- A file's own tags; takes no room without any. -->
+        <Style x:Key="FileTags" TargetType="TextBlock">
+            <Setter Property="Text" Value="{Binding Tags, StringFormat=Tags: {0}}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tags}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="DetailsTemplate" DataType="{x:Type vm:ArchiveDetails}">
             <StackPanel Margin="0,0,0,18">
                 <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10" TextWrapping="Wrap" />
@@ -62,6 +73,7 @@
                                     <Image Source="{Binding Thumbnail, Converter={StaticResource BytesToImage}}" MaxWidth="640"
                                            HorizontalAlignment="Left" Stretch="Uniform" />
                                 </Button>
+                                <TextBlock Style="{StaticResource FileTags}" />
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -128,6 +140,7 @@
                                     <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding IsOk}" />
                                     <Separator />
                                     <MenuItem Header="Edit notes…" Click="OnEditNotes" IsEnabled="{Binding CanEditNotes}" />
+                                    <MenuItem Header="Edit file tags…" Click="OnEditFileTags" IsEnabled="{Binding CanEditFileTags}" />
                                     <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding CanCopyPassword}" />
                                     <Separator />
                                     <MenuItem Header="Change number…" Click="OnChangeNumber" IsEnabled="{Binding CanChangeNumber}" />
@@ -172,8 +185,12 @@
                             </TextBlock.Style>
                         </TextBlock>
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,6,0" Content="{Binding EditNotesText}" Click="OnEditSelectedNotes"
-                                    Visibility="{Binding CanEditNotes, Converter={StaticResource BoolToVis}}" />
+                            <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,6,0">
+                                <Button Content="{Binding EditNotesText}" Click="OnEditSelectedNotes" HorizontalAlignment="Stretch"
+                                        Visibility="{Binding CanEditNotes, Converter={StaticResource BoolToVis}}" />
+                                <Button Content="Edit file tags…" Click="OnEditSelectedFileTags" HorizontalAlignment="Stretch" Margin="0,6,0,0"
+                                        Visibility="{Binding CanEditFileTags, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
                             <ContentControl Content="{Binding Details}" ContentTemplate="{StaticResource DetailsTemplate}" Focusable="False" />
                         </DockPanel>
                         <ItemsControl ItemsSource="{Binding Details.Files}">
@@ -208,6 +225,7 @@
                                                 <MenuItem Header="Extract Archive…" Click="OnExtract" IsEnabled="{Binding Item.IsOk}" />
                                                 <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding Item.IsOk}" />
                                                 <Separator />
+                                                <MenuItem Header="Edit file tags…" Click="OnEditFileTags" IsEnabled="{Binding Item.CanEditFileTags}" />
                                                 <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding Item.CanCopyPassword}" />
                                                 <Separator />
                                                 <MenuItem Header="Change number…" Click="OnChangeNumber" IsEnabled="{Binding Item.CanChangeNumber}" />
@@ -225,6 +243,17 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <TextBlock Text="{Binding MoreText}" Opacity="0.7">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding MoreText}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                             <ItemsControl ItemsSource="{Binding Previews}" Margin="0,8,0,0">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
@@ -241,6 +270,7 @@
                                                             </Button>
                                                             <TextBlock Text="{Binding Name}" Opacity="0.85" Margin="0,3,0,0"
                                                                        TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Style="{StaticResource FileTags}" />
                                                         </StackPanel>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>

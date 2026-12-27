@@ -1,4 +1,5 @@
 using UchArchiver.Core.Archive;
+using UchArchiver.Core.Media;
 using UchArchiver.Core.Model;
 
 namespace UchArchiver.App.ViewModels;
@@ -28,6 +29,10 @@ public sealed class ArchiveItem(LocatedArchive archive, bool rootAvailable = tru
     public bool CanRemoveFromVault { get; } = rootAvailable && archive is { Stored: not null, State: ArchiveState.Missing };
 
     public bool CanChangeNumber => IsOk && Archive.Stored is not null;
+
+    /// <summary>Like the notes, file tags live in the vault only.</summary>
+    public bool CanEditFileTags { get; } = archive.Stored is { Record.Type: ArchiveType.Video or ArchiveType.Manga } s
+        && s.Files.Any(f => MediaDetector.IsMedia(f.File.RelativePath));
 
     public static string Title(StoredArchive s) =>
         s.Record.Fields.Name ?? s.Files.FirstOrDefault()?.File.RelativePath ?? "(untitled)";
@@ -65,6 +70,9 @@ public sealed class MediaFileItem(StoredFile file, Func<long, byte[]?> loadThumb
             $"{v.FrameRate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} fps")
         : Format.Bytes(file.File.Size);
 
+    /// <summary>The file's own tags; null when it has none.</summary>
+    public string? Tags { get; } = file.File.Tags.Count == 0 ? null : string.Join(", ", file.File.Tags);
+
     public string InfoToolTip => Info + Environment.NewLine + "Click to enlarge";
 
     public byte[]? Thumbnail
@@ -90,17 +98,25 @@ public sealed record SearchResult(ArchiveItem Item, ArchiveDetails Details, IRea
 {
     public const int MaxPreviews = 4;
 
+    /// <summary>Most pictures and names listed when the search is about single files (by their tags).</summary>
+    public const int MaxMatches = 20;
+
+    /// <summary>"…and 12 more files", or null when all matching files are listed.</summary>
+    public string? MoreText { get; init; }
+
     /// <summary>Thumbnails shown on the card: the matched media files when they have one, else the archive's first.</summary>
     public IReadOnlyList<MediaFileItem> Previews { get; init; } = [];
 
     public static IReadOnlyList<MediaFileItem> PreviewsFor(StoredArchive archive, IReadOnlyList<string> matchedFiles,
-        Func<long, byte[]?> loadThumbnail)
+        Func<long, byte[]?> loadThumbnail, int maxMatches = MaxPreviews)
     {
         if (archive.Record.Type is not (ArchiveType.Video or ArchiveType.Manga)) return [];
         var withThumb = archive.Files.Where(f => f.HasThumbnail);
         var matched = matchedFiles.ToHashSet(StringComparer.Ordinal);
-        var preferred = withThumb.Where(f => matched.Contains(f.File.RelativePath)).Take(MaxPreviews).ToList();
-        var chosen = preferred.Count > 0 ? preferred : withThumb.Take(MaxPreviews).ToList();
+        var preferred = withThumb.Where(f => matched.Contains(f.File.RelativePath)).Take(Math.Max(maxMatches, MaxPreviews)).ToList();
+        // With file tags the search is about these files: a cover of another file would mislead.
+        var exact = matched.Count > 0 && archive.Files.Any(f => f.File.Tags.Count > 0);
+        var chosen = preferred.Count > 0 || exact ? preferred : withThumb.Take(MaxPreviews).ToList();
         return chosen.Select(f => new MediaFileItem(f, loadThumbnail)).ToList();
     }
 }

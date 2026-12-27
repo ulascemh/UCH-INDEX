@@ -29,10 +29,11 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<SearchResult> SearchResults { get; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanEditNotes), nameof(EditNotesText))]
+    [NotifyPropertyChangedFor(nameof(CanEditNotes), nameof(EditNotesText), nameof(CanEditFileTags))]
     private ArchiveItem? _selected;
 
     public bool CanEditNotes => Selected?.CanEditNotes == true;
+    public bool CanEditFileTags => Selected?.CanEditFileTags == true;
     public string EditNotesText => Selected?.Archive.Stored?.Note is null ? "Add notes…" : "Edit notes…";
 
     [ObservableProperty] private ArchiveDetails? _details;
@@ -141,14 +142,22 @@ public sealed partial class MainViewModel : ObservableObject
         if (!IsSearching) return;
         var items = Roots.SelectMany(r => r.Children).Where(c => c.Archive.Stored is not null)
             .ToDictionary(c => c.Archive.Stored!.Id);
+        // A word that finds most files of most archives must not fill the page with thousands of pictures.
+        var picturesLeft = 100;
         foreach (var hit in _session.Index.Search(SearchText))
         {
             // Every vault archive appears in the tree (under its recorded root when not found on disk).
             if (!items.TryGetValue(hit.Id, out var item)) continue;
-            var matched = Core.Storage.MemoryIndex.MatchingFiles(hit, SearchText);
-            SearchResults.Add(new SearchResult(item, ArchiveDetails.From(hit, item.Archive), matched)
+            var matched = _session.Index.FilesFor(hit, SearchText);
+            var tagged = hit.Files.Any(f => f.File.Tags.Count > 0);
+            var previews = SearchResult.PreviewsFor(hit, matched, _session.Repo.LoadThumbnail,
+                tagged ? Math.Min(SearchResult.MaxMatches, picturesLeft) : SearchResult.MaxPreviews);
+            picturesLeft = Math.Max(0, picturesLeft - previews.Count);
+            var more = matched.Count - SearchResult.MaxMatches;
+            SearchResults.Add(new SearchResult(item, ArchiveDetails.From(hit, item.Archive), matched.Take(SearchResult.MaxMatches).ToList())
             {
-                Previews = SearchResult.PreviewsFor(hit, matched, _session.Repo.LoadThumbnail),
+                Previews = previews,
+                MoreText = more > 0 ? $"…and {more:N0} more file(s)" : null,
             });
         }
     }
@@ -171,9 +180,27 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Shows and backs up what was saved.</summary>
-    public async Task NotesClosedAsync(NoteEditorViewModel editor)
+    public Task NotesClosedAsync(NoteEditorViewModel editor) => editor.HasSaved ? ShowSavedAsync() : Task.CompletedTask;
+
+    /// <summary>An editor for the tags of an archive's files, or null. Call <see cref="FileTagsClosedAsync"/> when it closes.</summary>
+    public FileTagsViewModel? CreateFileTagsEditor(ArchiveItem item)
     {
-        if (!editor.HasSaved) return;
+        if (!item.CanEditFileTags || item.Archive.Stored is not { } s) return null;
+        var name = ArchiveName.Base(s.Record.Number);
+        return new FileTagsViewModel($"File tags · {name} · {ArchiveItem.Title(s)}",
+            s.Files.Where(f => Core.Media.MediaDetector.IsMedia(f.File.RelativePath)).Select(f => (f.File.RelativePath, f.File.Tags)),
+            p => _session.Index.Suggest(Core.Model.VocabKinds.Tag, p), _dialogs, async tags =>
+            {
+                await Task.Run(() => _session.Repo.SaveFileTags(s.Id, tags));
+                _session.Log.Info($"File tags of {name} saved");
+            });
+    }
+
+    /// <summary>Shows and backs up what was saved.</summary>
+    public Task FileTagsClosedAsync(FileTagsViewModel editor) => editor.HasSaved ? ShowSavedAsync() : Task.CompletedTask;
+
+    private async Task ShowSavedAsync()
+    {
         await Task.Run(_session.Reload);
         Refresh();
         if (!string.IsNullOrWhiteSpace(_session.Settings.BackupFolder)) await _session.BackupAsync();

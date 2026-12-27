@@ -26,6 +26,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     private readonly int _compressionLevel;
     private CancellationTokenSource? _cts;
     private bool _created;
+    private IReadOnlyList<string> _mediaFiles = [];
 
     public NewArchiveViewModel(AppSession session, IDialogs dialogs, IFileRecycler recycler, Func<string, long> freeSpace,
         int compressionLevel = 9)
@@ -51,7 +52,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     [ObservableProperty] private long _sourceBytes;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMedia), nameof(IsResourceLike), nameof(ShowVideoFields), nameof(ShowMangaFields))]
+    [NotifyPropertyChangedFor(nameof(IsMedia), nameof(IsResourceLike), nameof(ShowVideoFields), nameof(ShowMangaFields), nameof(CanTagFiles))]
     [NotifyCanExecuteChangedFor(nameof(CreateCommand))]
     private WizardType _type = WizardType.Resource;
 
@@ -71,6 +72,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     [ObservableProperty] private string _artist = "";
     [ObservableProperty] private bool _preventDuplicates;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(NoteSummary))] private NoteContent? _note;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(FileTagsSummary))] private IReadOnlyDictionary<string, IReadOnlyList<string>> _fileTags = new Dictionary<string, IReadOnlyList<string>>();
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CreateCommand))] private TargetOption? _target;
     [ObservableProperty] private IReadOnlyList<string> _categorySuggestions = [];
     [ObservableProperty] private IReadOnlyList<string> _studioSuggestions = [];
@@ -89,6 +91,19 @@ public sealed partial class NewArchiveViewModel : ObservableObject
             note =>
             {
                 Note = string.IsNullOrWhiteSpace(note.Markdown) ? null : note;
+                return Task.CompletedTask;
+            });
+
+    /// <summary>The videos and .cbz files of the folder can have tags of their own.</summary>
+    public bool CanTagFiles => IsMedia && _mediaFiles.Count > 0;
+
+    public string FileTagsSummary => $"{FileTags.Count(t => t.Value.Count > 0):N0} of {_mediaFiles.Count:N0} file(s) have their own tags";
+
+    public FileTagsViewModel CreateFileTagsEditor() =>
+        new("Tag files of the new archive", _mediaFiles.Select(p => (p, FileTags.GetValueOrDefault(p) ?? [])),
+            p => _session.Index.Suggest(VocabKinds.Tag, p), _dialogs, tags =>
+            {
+                FileTags = tags;
                 return Task.CompletedTask;
             });
 
@@ -112,16 +127,20 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         var folder = _dialogs.PickFolder("Choose the folder to archive");
         if (folder is null) return;
         SourceFolder = folder;
+        SetMediaFiles([]);
         Stage = "Measuring folder";
         IsBusy = true;
         try
         {
             var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-            var (bytes, kind) = await Task.Run(() =>
+            var (bytes, kind, media) = await Task.Run(() =>
             {
                 var files = new DirectoryInfo(folder).EnumerateFiles("*", options).ToList();
-                return (files.Sum(f => f.Length), MediaDetector.Detect(files.Select(f => f.Name)));
+                return (files.Sum(f => f.Length), MediaDetector.Detect(files.Select(f => f.Name)),
+                    files.Where(f => MediaDetector.IsMedia(f.Name)).Select(f => Path.GetRelativePath(folder, f.FullName).Replace('\\', '/'))
+                        .Order(StringComparer.OrdinalIgnoreCase).ToList());
             });
+            SetMediaFiles(media);
             SourceBytes = bytes;
             DetectedMedia = kind;
             MediaSubtype = kind switch { MediaKind.Video => ArchiveType.Video, MediaKind.Manga => ArchiveType.Manga, _ => null };
@@ -141,6 +160,15 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         OnPropertyChanged(nameof(SourceSummary));
         OnPropertyChanged(nameof(MediaMessage));
         RebuildTargets();
+    }
+
+    /// <summary>Another folder: tags given to the files of the previous one are dropped.</summary>
+    private void SetMediaFiles(IReadOnlyList<string> files)
+    {
+        _mediaFiles = files;
+        FileTags = new Dictionary<string, IReadOnlyList<string>>();
+        OnPropertyChanged(nameof(CanTagFiles));
+        OnPropertyChanged(nameof(FileTagsSummary));
     }
 
     private void RebuildTargets()
@@ -199,7 +227,10 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         var type = ArchiveTypeToCreate;
         var request = new ArchiveRequest(SourceFolder!, Target!.Root, type, BuildFields(type),
             CompressionLevel: _compressionLevel, KnownRoots: _session.Settings.Roots,
-            CheckDuplicates: IsResourceLike && PreventDuplicates, Note: Note);
+            CheckDuplicates: IsResourceLike && PreventDuplicates, Note: Note)
+        {
+            FileTags = IsMedia ? FileTags : null,
+        };
         var progress = new Progress<JobProgress>(p => { Stage = p.Stage; Percent = p.Percent; });
 
         try

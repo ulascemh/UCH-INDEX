@@ -72,6 +72,17 @@ public partial class MainWindow : Window
         await _vm.NotesClosedAsync(editor);
     }
 
+    private void OnEditFileTags(object sender, RoutedEventArgs e) => EditFileTags(ItemOf(sender));
+
+    private void OnEditSelectedFileTags(object sender, RoutedEventArgs e) => EditFileTags(_vm.Selected);
+
+    private async void EditFileTags(ArchiveItem? item)
+    {
+        if (item is null || _vm.CreateFileTagsEditor(item) is not { } editor) return;
+        new FileTagsWindow(editor) { Owner = this }.ShowDialog();
+        await _vm.FileTagsClosedAsync(editor);
+    }
+
     private async void OnChangeNumber(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) await _vm.ChangeNumberAsync(i); }
 
     private async void OnRemoveFromVault(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) await _vm.RemoveFromVaultAsync(i); }

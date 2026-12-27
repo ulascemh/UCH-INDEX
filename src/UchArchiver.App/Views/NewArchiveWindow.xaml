@@ -102,6 +102,15 @@
                 <ContentControl Content="{Binding Tags}" Focusable="False" />
             </StackPanel>
 
+            <StackPanel Visibility="{Binding CanTagFiles, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="File tags" Style="{StaticResource Label}" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Tag files…" Click="OnTagFiles" Margin="8,0,0,0" MinWidth="90"
+                            ToolTip="Give single files their own tags, for example manga, photoset or doujinshi. You can also do this later." />
+                    <TextBlock Text="{Binding FileTagsSummary}" VerticalAlignment="Center" />
+                </DockPanel>
+            </StackPanel>
+
             <!-- Resource / Other -->
             <StackPanel Visibility="{Binding IsResourceLike, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="Archive name" Style="{StaticResource Label}" />

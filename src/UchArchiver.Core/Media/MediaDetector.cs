@@ -14,6 +14,8 @@ public static class MediaDetector
 
     public static bool IsManga(string path) => Path.GetExtension(path).Equals(".cbz", StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsMedia(string path) => IsVideo(path) || IsManga(path);
+
     public static MediaKind Detect(IEnumerable<string> relativePaths)
     {
         bool video = false, manga = false;

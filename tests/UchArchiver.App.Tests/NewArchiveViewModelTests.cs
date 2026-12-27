@@ -76,6 +76,41 @@ public sealed class NewArchiveViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task FileTags_ReachTheArchive_AndAreDroppedWithAnotherFolder()
+    {
+        _src.File("one.cbz", "1");
+        _src.File(Path.Combine("sub", "two.cbz"), "2");
+        var vm = Vm();
+        _dialogs.FolderToPick = _src.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.False(vm.CanTagFiles); // Resource
+        vm.Type = WizardType.Media;
+        Assert.True(vm.CanTagFiles);
+
+        async Task TagSecond()
+        {
+            var editor = vm.CreateFileTagsEditor();
+            Assert.Equal(["one.cbz", "sub/two.cbz"], editor.Files.Select(f => f.Path));
+            editor.Files[1].IsSelected = true;
+            editor.Input = "photoset";
+            await editor.SaveCommand.ExecuteAsync(null);
+        }
+        await TagSecond();
+        Assert.Equal("1 of 2 file(s) have their own tags", vm.FileTagsSummary);
+        Assert.Equal("photoset", vm.CreateFileTagsEditor().Files[1].TagsText);
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.Equal("0 of 2 file(s) have their own tags", vm.FileTagsSummary);
+
+        await TagSecond();
+        await vm.CreateCommand.ExecuteAsync(null);
+        Assert.Empty(_dialogs.Errors);
+        var tags = Assert.Single(_session.Archives).Files.ToDictionary(f => f.File.RelativePath, f => f.File.Tags);
+        Assert.Equal(["photoset"], tags["sub/two.cbz"]);
+        Assert.Empty(tags["one.cbz"]);
+        Assert.Equal(["photoset"], _session.Index.Suggest(VocabKinds.Tag, "pho"));
+    }
+
+    [Fact]
     public void Types_AreMediaResourceOther()
     {
         var vm = Vm();
