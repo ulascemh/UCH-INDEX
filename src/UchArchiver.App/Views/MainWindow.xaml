@@ -41,6 +41,17 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <views:NoteView Note="{Binding Note}" Margin="0,14,0,0">
+                    <views:NoteView.Style>
+                        <Style TargetType="views:NoteView">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </views:NoteView.Style>
+                </views:NoteView>
                 <ItemsControl ItemsSource="{Binding Media}" Margin="0,12,0,0">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -74,7 +85,7 @@
             <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" MinWidth="90" Margin="6,0,0,0" />
             <TextBox x:Name="SearchBox" Margin="10,0,0,0" VerticalContentAlignment="Center"
                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                     ToolTip="Search names, tags, actors, studios, artists, categories, descriptions, file names and archive numbers.&#x0a;Narrow a word to one field with field:value, e.g. actor:ann  tag:&quot;road trip&quot;  type:video  file:oak.&#x0a;Fields: actor, studio, tag, artist, category, name, desc, file, type." />
+                     ToolTip="Search names, tags, actors, studios, artists, categories, descriptions, notes, file names and archive numbers.&#x0a;Narrow a word to one field with field:value, e.g. actor:ann  tag:&quot;road trip&quot;  type:video  file:oak.&#x0a;Fields: actor, studio, tag, artist, category, name, desc, note, file, type." />
         </DockPanel>
 
         <!-- Tree + center -->
@@ -116,6 +127,7 @@
                                     <MenuItem Header="Extract Archive…" Click="OnExtract" IsEnabled="{Binding IsOk}" />
                                     <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding IsOk}" />
                                     <Separator />
+                                    <MenuItem Header="Edit notes…" Click="OnEditNotes" IsEnabled="{Binding CanEditNotes}" />
                                     <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding CanCopyPassword}" />
                                 </ContextMenu>
                             </TextBlock.ContextMenu>
@@ -156,7 +168,11 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <ContentControl Content="{Binding Details}" ContentTemplate="{StaticResource DetailsTemplate}" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,6,0" Content="{Binding EditNotesText}" Click="OnEditSelectedNotes"
+                                    Visibility="{Binding CanEditNotes, Converter={StaticResource BoolToVis}}" />
+                            <ContentControl Content="{Binding Details}" ContentTemplate="{StaticResource DetailsTemplate}" Focusable="False" />
+                        </DockPanel>
                         <ItemsControl ItemsSource="{Binding Details.Files}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

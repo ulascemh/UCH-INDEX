@@ -20,6 +20,9 @@ public sealed class ArchiveItem(LocatedArchive archive)
     /// <summary>The password is in the vault, so it can be copied even when the archive's drive is offline.</summary>
     public bool CanCopyPassword => Archive.Stored is not null;
 
+    /// <summary>Notes live in the vault, so they can be edited even when the archive's drive is offline.</summary>
+    public bool CanEditNotes => Archive.Stored is not null;
+
     public static string Title(StoredArchive s) =>
         s.Record.Fields.Name ?? s.Files.FirstOrDefault()?.File.RelativePath ?? "(untitled)";
 
@@ -105,6 +108,9 @@ public sealed record ArchiveDetails(string Title, IReadOnlyList<KeyValuePair<str
 
     /// <summary>Video/manga files with metadata and thumbnails; empty for other archives and search results.</summary>
     public IReadOnlyList<MediaFileItem> Media { get; init; } = [];
+
+    /// <summary>The user's notes; null when there are none and in search results.</summary>
+    public ArchiveNote? Note { get; init; }
 
     /// <param name="loadThumbnail">Thumbnail loader by file id; null leaves <see cref="Media"/> empty.</param>
     public static ArchiveDetails From(StoredArchive s, LocatedArchive? located, Func<long, byte[]?>? loadThumbnail = null)

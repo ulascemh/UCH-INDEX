@@ -133,6 +133,13 @@
                          MinHeight="70" VerticalScrollBarVisibility="Auto" />
             </StackPanel>
 
+            <TextBlock Text="Notes" Style="{StaticResource Label}" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Edit notes…" Click="OnEditNotes" Margin="8,0,0,0" MinWidth="90"
+                        ToolTip="Markdown text and pictures, for example from the web page of the download. You can also add notes later." />
+                <TextBlock Text="{Binding NoteSummary}" VerticalAlignment="Center" />
+            </DockPanel>
+
             <TextBlock Text="Save to" Style="{StaticResource Label}" />
             <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" DisplayMemberPath="Label" />
 

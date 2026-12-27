@@ -70,6 +70,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     [ObservableProperty] private string _studio = "";
     [ObservableProperty] private string _artist = "";
     [ObservableProperty] private bool _preventDuplicates;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(NoteSummary))] private NoteContent? _note;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(CreateCommand))] private TargetOption? _target;
     [ObservableProperty] private IReadOnlyList<string> _categorySuggestions = [];
     [ObservableProperty] private IReadOnlyList<string> _studioSuggestions = [];
@@ -79,6 +80,13 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     [ObservableProperty] private int _percent;
 
     public string SourceSummary => SourceFolder is null ? "No folder selected" : $"{SourceFolder}   ({Format.Bytes(SourceBytes)})";
+
+    public string NoteSummary => Note is null ? "No notes" : $"{Core.Notes.NoteMarkdown.PlainText(Note.Markdown).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length:N0} words, {Note.Images.Count:N0} picture(s)";
+
+    /// <summary>An editor for the notes of the archive being prepared. They reach the vault together with the archive.</summary>
+    public NoteEditorViewModel CreateNoteEditor() =>
+        new("Notes for the new archive", Note ?? new NoteContent("", new Dictionary<string, byte[]>()), [], _ => null, _session.NoteImages, _dialogs,
+            note => Note = string.IsNullOrWhiteSpace(note.Markdown) ? null : note);
 
     public bool IsMedia => Type == WizardType.Media;
     public bool IsResourceLike => !IsMedia;
@@ -187,7 +195,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         var type = ArchiveTypeToCreate;
         var request = new ArchiveRequest(SourceFolder!, Target!.Root, type, BuildFields(type),
             CompressionLevel: _compressionLevel, KnownRoots: _session.Settings.Roots,
-            CheckDuplicates: IsResourceLike && PreventDuplicates);
+            CheckDuplicates: IsResourceLike && PreventDuplicates, Note: Note);
         var progress = new Progress<JobProgress>(p => { Stage = p.Stage; Percent = p.Percent; });
 
         try

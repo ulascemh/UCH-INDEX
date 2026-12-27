@@ -50,6 +50,17 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is SearchResult r) _vm.ShowDetailsCommand.Execute(r);
     }
 
+    private void OnEditNotes(object sender, RoutedEventArgs e) => EditNotes(ItemOf(sender));
+
+    private void OnEditSelectedNotes(object sender, RoutedEventArgs e) => EditNotes(_vm.Selected);
+
+    private async void EditNotes(ArchiveItem? item)
+    {
+        if (item is null || _vm.CreateNoteEditor(item) is not { } editor) return;
+        new NoteEditorWindow(editor) { Owner = this }.ShowDialog();
+        await _vm.NotesClosedAsync(editor);
+    }
+
     private void OnExtract(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.ExtractCommand.Execute(i); }
 
     private void OnOpen(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } i) _vm.OpenIn7ZipCommand.Execute(i); }

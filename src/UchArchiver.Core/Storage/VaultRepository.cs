@@ -7,7 +7,7 @@ using UchArchiver.Core.Model;
 namespace UchArchiver.Core.Storage;
 
 /// <summary>Reads and writes encrypted archive, file and vocabulary rows.</summary>
-public sealed class VaultRepository(Vault vault)
+public sealed partial class VaultRepository(Vault vault)
 {
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
@@ -20,13 +20,14 @@ public sealed class VaultRepository(Vault vault)
     /// full picture, if any, is the row after it.
     /// </summary>
     public long AddArchive(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
-        IReadOnlyDictionary<string, byte[]>? thumbnails = null, IReadOnlyDictionary<string, byte[]>? images = null)
+        IReadOnlyDictionary<string, byte[]>? thumbnails = null, IReadOnlyDictionary<string, byte[]>? images = null,
+        NoteContent? note = null)
     {
-        lock (vault.Gate) return AddArchiveCore(rec, files, password, thumbnails, images);
+        lock (vault.Gate) return AddArchiveCore(rec, files, password, thumbnails, images, note);
     }
 
     private long AddArchiveCore(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
-        IReadOnlyDictionary<string, byte[]>? thumbnails, IReadOnlyDictionary<string, byte[]>? images)
+        IReadOnlyDictionary<string, byte[]>? thumbnails, IReadOnlyDictionary<string, byte[]>? images, NoteContent? note)
     {
         ArgumentNullException.ThrowIfNull(rec);
         ArgumentNullException.ThrowIfNull(files);
@@ -74,6 +75,8 @@ public sealed class VaultRepository(Vault vault)
             vocabId++;
         }
 
+        if (note is not null) SaveNoteCore(tx, archiveId, note);
+
         tx.Commit();
         return archiveId;
     }
@@ -108,6 +111,7 @@ public sealed class VaultRepository(Vault vault)
             }
         }
 
+        var notes = LoadNotesCore();
         var result = new List<StoredArchive>();
         using (var cmd = Conn.CreateCommand())
         {
@@ -117,7 +121,10 @@ public sealed class VaultRepository(Vault vault)
             {
                 var id = r.GetInt64(0);
                 var rec = Deserialize<ArchiveRecord>((byte[])r[1], FieldCipher.Aad("archives", "payload", id));
-                result.Add(new StoredArchive(id, rec, files.TryGetValue(id, out var fl) ? fl : []));
+                result.Add(new StoredArchive(id, rec, files.TryGetValue(id, out var fl) ? fl : [])
+                {
+                    Note = notes.GetValueOrDefault(id),
+                });
             }
         }
         return result;

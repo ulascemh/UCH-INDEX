@@ -15,6 +15,11 @@ public partial class NewArchiveWindow : Window
         vm.Completed += Close;
     }
 
+    private void OnEditNotes(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsBusy) new NoteEditorWindow(_vm.CreateNoteEditor()) { Owner = this }.ShowDialog();
+    }
+
     private void OnCancel(object sender, RoutedEventArgs e)
     {
         if (_vm.IsBusy) _vm.CancelCommand.Execute(null);

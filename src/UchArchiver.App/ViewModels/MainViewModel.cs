@@ -28,7 +28,13 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<RootItem> Roots { get; } = [];
     public ObservableCollection<SearchResult> SearchResults { get; } = [];
 
-    [ObservableProperty] private ArchiveItem? _selected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditNotes), nameof(EditNotesText))]
+    private ArchiveItem? _selected;
+
+    public bool CanEditNotes => Selected?.CanEditNotes == true;
+    public string EditNotesText => Selected?.Archive.Stored?.Note is null ? "Add notes…" : "Edit notes…";
+
     [ObservableProperty] private ArchiveDetails? _details;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private bool _isSearching;
@@ -119,7 +125,10 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedChanged(ArchiveItem? value)
     {
         Details = value is null ? null
-            : value.Archive.Stored is { } s ? ArchiveDetails.From(s, value.Archive, _session.Repo.LoadThumbnail)
+            : value.Archive.Stored is { } s ? ArchiveDetails.From(s, value.Archive, _session.Repo.LoadThumbnail) with
+            {
+                Note = s.Note is null ? null : new ArchiveNote(s.Note, source => _session.Repo.LoadNoteImage(s.Id, source)),
+            }
             : ArchiveDetails.Unknown(value.Archive);
     }
 
@@ -142,6 +151,30 @@ public sealed partial class MainViewModel : ObservableObject
                 Previews = SearchResult.PreviewsFor(hit, matched, _session.Repo.LoadThumbnail),
             });
         }
+    }
+
+    /// <summary>An editor for the notes of an archive in the vault, or null. Call <see cref="NotesClosedAsync"/> when it closes.</summary>
+    public NoteEditorViewModel? CreateNoteEditor(ArchiveItem item)
+    {
+        if (item.Archive.Stored is not { } s) return null;
+        // Notes that cannot be decrypted are replaced, not edited.
+        var text = s.Note is null or Core.Storage.VaultRepository.UnreadableNote ? "" : s.Note;
+        return new NoteEditorViewModel($"Notes · {ArchiveName.Base(s.Record.Number)} · {ArchiveItem.Title(s)}",
+            new Core.Model.NoteContent(text, new Dictionary<string, byte[]>()), _session.Repo.NoteImageSources(s.Id),
+            source => _session.Repo.LoadNoteImage(s.Id, source), _session.NoteImages, _dialogs, note =>
+            {
+                _session.Repo.SaveNote(s.Id, note);
+                _session.Log.Info($"Notes of {ArchiveName.Base(s.Record.Number)} saved");
+            });
+    }
+
+    /// <summary>Shows and backs up what was saved.</summary>
+    public async Task NotesClosedAsync(NoteEditorViewModel editor)
+    {
+        if (!editor.HasSaved) return;
+        _session.Reload();
+        Refresh();
+        if (!string.IsNullOrWhiteSpace(_session.Settings.BackupFolder)) await _session.BackupAsync();
     }
 
     /// <summary>A viewer opened at this file's picture, over all pictures of its archive; null when it has none.</summary>

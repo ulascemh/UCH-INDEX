@@ -337,4 +337,26 @@ public sealed class NewArchiveViewModelTests : IDisposable
         Assert.Empty(_dialogs.Errors);
         Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
     }
+
+    [Fact]
+    public async Task Create_StoresNotesWithTheArchive()
+    {
+        var vm = Vm();
+        _dialogs.FolderToPick = _src.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        vm.Type = WizardType.Other;
+        Assert.Equal("No notes", vm.NoteSummary);
+
+        var editor = vm.CreateNoteEditor();
+        editor.Markdown = "Two words " + await editor.AddPictureAsync(f => f.NormalizeAsync(ImageViewerTests.Jpeg(4, 4), CancellationToken.None));
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("2 words, 1 picture(s)", vm.NoteSummary);
+        // Reopened before the archive exists: text and picture are still there.
+        Assert.NotNull(vm.CreateNoteEditor().Preview.LoadImage("picture-1"));
+
+        await vm.CreateCommand.ExecuteAsync(null);
+        var archive = Assert.Single(_session.Archives);
+        Assert.StartsWith("Two words", archive.Note);
+        Assert.Equal(ImageViewerTests.Jpeg(4, 4), _session.Repo.LoadNoteImage(archive.Id, "picture-1"));
+    }
 }

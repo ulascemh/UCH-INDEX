@@ -1,6 +1,8 @@
 using UchArchiver.Core.Crypto;
 using UchArchiver.Core.Logging;
+using UchArchiver.Core.Archive;
 using UchArchiver.Core.Model;
+using UchArchiver.Core.Notes;
 using UchArchiver.Core.Storage;
 
 namespace UchArchiver.App.Services;
@@ -11,12 +13,20 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     private Vault? _vault;
     private VaultRepository? _repo;
     private FileLogSink? _fileLog;
+    private NoteImageFetcher? _noteImages;
 
     public string BaseDir { get; } = baseDir;
     public ConsoleLog Log { get; } = log;
     public string VaultPath => Path.Combine(BaseDir, "vault.db");
     public bool VaultExists => Vault.Exists(VaultPath);
     public bool IsUnlocked => _vault is not null;
+
+    /// <summary>Gets pictures for notes, from the web too: the only part of the app that goes online (replaceable in tests).</summary>
+    public NoteImageFetcher NoteImages
+    {
+        get => _noteImages ??= new NoteImageFetcher(NoteImageFetcher.CreateClient(), ToolPaths.FfmpegExe());
+        set => _noteImages = value;
+    }
 
     public Vault Vault => _vault ?? throw new InvalidOperationException("The vault is locked.");
     public VaultRepository Repo => _repo ?? throw new InvalidOperationException("The vault is locked.");

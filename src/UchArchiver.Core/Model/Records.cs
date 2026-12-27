@@ -42,7 +42,17 @@ public sealed record StoredFile(long Id, HashedFile File)
     public bool HasThumbnail { get; init; }
 }
 
-public sealed record StoredArchive(long Id, ArchiveRecord Record, IReadOnlyList<StoredFile> Files);
+public sealed record StoredArchive(long Id, ArchiveRecord Record, IReadOnlyList<StoredFile> Files)
+{
+    /// <summary>The user's notes as Markdown, or null.</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>
+/// Notes to save. Images holds new or replaced pictures, keyed by the link or name the text uses for them; pictures
+/// that are already stored do not have to be repeated.
+/// </summary>
+public sealed record NoteContent(string Markdown, IReadOnlyDictionary<string, byte[]> Images);
 
 /// <summary>An autocomplete value. Kind is one of <see cref="VocabKinds"/>.</summary>
 public sealed record VocabEntry(string Kind, string Value);

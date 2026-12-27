@@ -15,6 +15,12 @@ public sealed class WrongPasswordException() : Exception("The master password is
 public sealed class Vault : IDisposable
 {
     private const string SchemaVersion = "1";
+    private const string NoteTables = """
+
+        CREATE TABLE IF NOT EXISTS notes(archive_id INTEGER PRIMARY KEY, blob_enc BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS note_images(id INTEGER PRIMARY KEY, archive_id INTEGER NOT NULL, source_enc BLOB NOT NULL, blob_enc BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS ix_note_images_archive ON note_images(archive_id);
+        """;
     private const string VerifierText = "UCH-ARCHIVER-VAULT-V1";
     private static readonly string VerifierAad = FieldCipher.Aad("meta", "verifier", 0);
     private static readonly string CounterAad = FieldCipher.Aad("meta", "counter", 0);
@@ -54,7 +60,7 @@ public sealed class Vault : IDisposable
                 CREATE INDEX ix_thumbs_file ON thumbs(file_id);
                 CREATE TABLE trees(archive_id INTEGER PRIMARY KEY, blob_enc BLOB NOT NULL);
                 CREATE TABLE vocab(id INTEGER PRIMARY KEY, blob_enc BLOB NOT NULL);
-                """);
+                """ + NoteTables);
             var kdf = JsonSerializer.SerializeToUtf8Bytes(new KdfRecord(Convert.ToBase64String(salt), p.MemoryKiB, p.Iterations, p.Parallelism));
             SetMeta(conn, tx, "schema", System.Text.Encoding.UTF8.GetBytes(SchemaVersion));
             SetMeta(conn, tx, "kdf", kdf);
@@ -94,7 +100,7 @@ public sealed class Vault : IDisposable
             using (var cmd = conn.CreateCommand())
             {
                 // Added after the first release: vaults created earlier get it on open.
-                cmd.CommandText = "CREATE INDEX IF NOT EXISTS ix_thumbs_file ON thumbs(file_id);";
+                cmd.CommandText = "CREATE INDEX IF NOT EXISTS ix_thumbs_file ON thumbs(file_id);" + NoteTables;
                 cmd.ExecuteNonQuery();
             }
             return new Vault(conn, key);
@@ -217,6 +223,9 @@ public sealed class Vault : IDisposable
                 Reencrypt(tx, newKey, "thumbs", "id", "blob_enc", "blob");
                 Reencrypt(tx, newKey, "trees", "archive_id", "blob_enc", "blob");
                 Reencrypt(tx, newKey, "vocab", "id", "blob_enc", "blob");
+                Reencrypt(tx, newKey, "notes", "archive_id", "blob_enc", "blob");
+                Reencrypt(tx, newKey, "note_images", "id", "source_enc", "source");
+                Reencrypt(tx, newKey, "note_images", "id", "blob_enc", "blob");
                 SetMeta(Connection, tx, "kdf",
                     JsonSerializer.SerializeToUtf8Bytes(new KdfRecord(Convert.ToBase64String(salt), p.MemoryKiB, p.Iterations, p.Parallelism)));
                 tx.Commit();

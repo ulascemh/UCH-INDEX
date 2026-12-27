@@ -469,6 +469,54 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Notes_AddedToAnOldOfflineArchive_ShownSearchedAndBackedUp()
+    {
+        _session.SaveSettings(_session.Settings with { BackupFolder = _base.Path });
+        var vm = Vm();
+        Assert.False(vm.CanEditNotes);
+        vm.Selected = Assert.Single(vm.Roots[1].Children);
+        Assert.Null(vm.Details!.Note);
+        Assert.Equal((true, "Add notes…"), (vm.CanEditNotes, vm.EditNotesText));
+
+        var editor = vm.CreateNoteEditor(vm.Selected)!;
+        editor.Markdown = "# Zanzibar\n" + await editor.AddPictureAsync(f => f.NormalizeAsync(ImageViewerTests.Jpeg(4, 4), CancellationToken.None));
+        await editor.SaveCommand.ExecuteAsync(null);
+        await vm.NotesClosedAsync(editor);
+
+        Assert.Equal(2, vm.Selected!.Archive.Number);
+        Assert.StartsWith("# Zanzibar", vm.Details!.Note!.Markdown);
+        Assert.Equal(ImageViewerTests.Jpeg(4, 4), vm.Details.Note.LoadImage("picture-1"));
+        Assert.Equal("Edit notes…", vm.EditNotesText);
+        Assert.True(File.Exists(Path.Combine(_base.Path, AppSession.BackupFileName)));
+        vm.SearchText = "note:zanz";
+        Assert.Null(Assert.Single(vm.SearchResults).Details.Note);
+    }
+
+    [Fact]
+    public void Notes_NotForArchivesOutsideTheVault()
+    {
+        var vm = Vm();
+        Assert.Null(vm.CreateNoteEditor(vm.Roots[0].Children.Single(c => c.Archive.Number == 9)));
+    }
+
+    [Fact]
+    public void MainWindow_ShowsNotes() => ImageViewerTests.OnSta(() =>
+    {
+        var id = _session.Archives.Single(a => a.Record.Number == 1).Id;
+        _session.Repo.SaveNote(id, new NoteContent(NoteViewTests.Sample,
+            new Dictionary<string, byte[]> { ["https://s.com/cover.png"] = ImageViewerTests.Jpeg(900, 300) }));
+        _session.Reload();
+        var vm = Vm();
+        vm.Selected = vm.Roots[0].Children[0];
+        var main = new Views.MainWindow(vm) { Height = 1100 };
+        main.Show();
+        Views.NoteView? view = null;
+        ImageViewerTests.Wait(() => (view = Descendants(main).OfType<Views.NoteView>().FirstOrDefault(v => v.Note is not null)) is { ActualHeight: > 300 }
+            && NoteViewTests.All<System.Windows.Controls.Image>(view.Text!.Document).Any());
+        main.Close();
+    });
+
+    [Fact]
     public void Viewer_FileWithoutPicture_IsNotOpened()
     {
         AddVideos(6, "Holiday", 2, 1);

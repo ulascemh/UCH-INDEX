@@ -35,7 +35,7 @@ public sealed class MemoryIndex
 
     /// <summary>Fields usable as <c>field:value</c> in a query.</summary>
     public static IReadOnlySet<string> SearchFields { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "actor", "studio", "tag", "artist", "category", "name", "desc", "file", "type" };
+        new HashSet<string>(StringComparer.Ordinal) { "actor", "studio", "tag", "artist", "category", "name", "desc", "note", "file", "type" };
 
     private const char FieldSeparator = '\u0001';
 
@@ -177,6 +177,8 @@ public sealed class MemoryIndex
     private static IEnumerable<string> TokensOf(StoredArchive a) =>
         PlainTokensOf(a).Concat(FieldTokensOf(a));
 
+    private static string? NoteWords(StoredArchive a) => a.Note is null ? null : Notes.NoteMarkdown.PlainText(a.Note);
+
     private static IEnumerable<string> FieldTokensOf(StoredArchive a)
     {
         var f = a.Record.Fields;
@@ -184,7 +186,7 @@ public sealed class MemoryIndex
         [
             ("name", f.Name), ("category", f.Category), ("desc", f.Description), ("studio", f.Studio), ("artist", f.Artist),
             .. f.Actors.Select(x => ("actor", (string?)x)), .. f.Tags.Select(x => ("tag", (string?)x)),
-            ("type", a.Record.Type.ToString()),
+            ("type", a.Record.Type.ToString()), ("note", NoteWords(a)),
             .. a.Files.Select(sf => ("file", (string?)sf.File.RelativePath)),
         ];
         return texts.Where(t => t.Text is not null).SelectMany(t => Tokenize(t.Text!).Select(w => t.Field + FieldSeparator + w));
@@ -195,7 +197,7 @@ public sealed class MemoryIndex
         var f = a.Record.Fields;
         IEnumerable<string?> texts =
         [
-            f.Name, f.Category, f.Description, f.Studio, f.Artist, .. f.Actors, .. f.Tags,
+            f.Name, f.Category, f.Description, f.Studio, f.Artist, .. f.Actors, .. f.Tags, NoteWords(a),
             Archive.ArchiveName.Base(a.Record.Number),
             .. a.Files.Select(sf => sf.File.RelativePath),
         ];

@@ -9,7 +9,8 @@ namespace UchArchiver.Core.Archive;
 
 public sealed record ArchiveRequest(string SourceFolder, string TargetRoot, ArchiveType Type, ArchiveFields Fields,
     IReadOnlySet<string>? ExcludedRelativePaths = null, long VolumeBytes = VolumePlanner.ChunkBytes, int CompressionLevel = 9,
-    IReadOnlyList<string>? KnownRoots = null, bool CheckDuplicates = false);
+    IReadOnlyList<string>? KnownRoots = null, bool CheckDuplicates = false,
+    NoteContent? Note = null);
 
 /// <summary>
 /// The hashed files of a folder (manga covers and exclusions left out), the manga covers (cbz → image),
@@ -143,7 +144,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
                 EmptyDirectories = emptyDirs,
             };
             var id = repo.AddArchive(record, files, password,
-                images.ToDictionary(p => p.Key, p => p.Value.Preview), images.ToDictionary(p => p.Key, p => p.Value.Full));
+                images.ToDictionary(p => p.Key, p => p.Value.Preview), images.ToDictionary(p => p.Key, p => p.Value.Full), req.Note);
             committed = true;
             var result = new ArchiveResult(id, number, password, volumes);
             // The archive is recorded: a failing progress handler must not undo it.
