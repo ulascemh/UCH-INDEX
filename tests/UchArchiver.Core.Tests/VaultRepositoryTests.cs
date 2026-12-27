@@ -151,6 +151,24 @@ public sealed class VaultRepositoryTests : IDisposable
     }
 
     [Fact]
+    public void Image_StoredEncrypted_NextToItsThumbnail()
+    {
+        var full = "FULL-IMAGE-MARKER"u8.ToArray();
+        _repo.AddArchive(Rec(1), [File("a.mp4", "v"), File("b.mp4", "w"), File("c.txt", "t")], "pw",
+            new Dictionary<string, byte[]> { ["a.mp4"] = [1], ["b.mp4"] = [2] },
+            new Dictionary<string, byte[]> { ["a.mp4"] = full });
+        var files = Assert.Single(_repo.LoadAll()).Files;
+        Assert.Equal([1], _repo.LoadThumbnail(files[0].Id));
+        Assert.Equal(full, _repo.LoadImage(files[0].Id));
+        // Archives made before full pictures were stored only have the thumbnail.
+        Assert.Equal([2], _repo.LoadImage(files[1].Id));
+        Assert.Null(_repo.LoadImage(files[2].Id));
+        _vault.Dispose();
+        var raw = System.IO.File.ReadAllBytes(Path.Combine(_t.Path, "vault.db"));
+        Assert.Equal(-1, raw.AsSpan().IndexOf(full));
+    }
+
+    [Fact]
     public void LoadThumbnail_None_ReturnsNull()
     {
         _repo.AddArchive(Rec(1), [File("a.mp4", "v")], "pw");

@@ -232,6 +232,9 @@ public sealed class Vault : IDisposable
         }
     }
 
+    /// <summary>A re-encryption batch stops growing once it holds this many bytes (pictures are megabytes each).</summary>
+    internal long ReencryptBatchBytes { get; set; } = 64 * 1024 * 1024;
+
     /// <summary>Re-encrypts one column of every row; <paramref name="extra"/> may also rewrite another column from the plaintext.</summary>
     private void Reencrypt(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
         Func<byte[], (string Column, byte[] Value)>? extra = null)
@@ -248,7 +251,13 @@ public sealed class Vault : IDisposable
                 read.CommandText = $"SELECT {idColumn}, {column} FROM {table} WHERE {idColumn} > $last ORDER BY {idColumn} LIMIT {batchSize};";
                 read.Parameters.AddWithValue("$last", last);
                 using var r = read.ExecuteReader();
-                while (r.Read()) rows.Add((r.GetInt64(0), (byte[])r[1]));
+                var bytes = 0L;
+                while (bytes < ReencryptBatchBytes && r.Read())
+                {
+                    var blob = (byte[])r[1];
+                    rows.Add((r.GetInt64(0), blob));
+                    bytes += blob.Length;
+                }
             }
             if (rows.Count == 0) return;
             last = rows[^1].Id;

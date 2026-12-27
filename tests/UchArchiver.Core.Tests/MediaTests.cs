@@ -58,18 +58,42 @@ public sealed class MediaTests(MediaFixture media) : IClassFixture<MediaFixture>
     [Fact]
     public async Task VideoSheet_Is4x6Grid()
     {
-        var jpeg = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), media.Clip, 10, CancellationToken.None);
-        Assert.Equal(0xFF, jpeg[0]);
-        Assert.Equal(0xD8, jpeg[1]);
-        var path = _t.File("sheet.jpg", jpeg);
-        Assert.Equal((1280, 1440), MediaFixture.Size(path));
+        var sheet = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), media.Clip, 10, CancellationToken.None);
+        Assert.Equal([0xFF, 0xD8], sheet.Preview[..2]);
+        Assert.Equal([0xFF, 0xD8], sheet.Full[..2]);
+        Assert.Equal((1280, 1440), MediaFixture.Size(_t.File("preview.jpg", sheet.Preview)));
+        // A 320x240 video is not enlarged.
+        Assert.Equal((1280, 1440), MediaFixture.Size(_t.File("full.jpg", sheet.Full)));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1280, 720)]
+    [InlineData(1080, 1920, 720, 1280)]
+    [InlineData(640, 360, 640, 360)]
+    public async Task VideoSheet_FullFrames_AreAtMost1280OnTheLongSide(int w, int h, int frameW, int frameH)
+    {
+        var clip = Path.Combine(_t.Path, "big.mp4");
+        MediaFixture.Ffmpeg(["-f", "lavfi", "-i", $"testsrc=duration=1:size={w}x{h}:rate=25", "-pix_fmt", "yuv420p", clip]);
+        var sheet = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), clip, 1, CancellationToken.None);
+        Assert.Equal((frameW * 4, frameH * 6), MediaFixture.Size(_t.File("full.jpg", sheet.Full)));
+        Assert.Equal(1280, MediaFixture.Size(_t.File("preview.jpg", sheet.Preview)).W);
     }
 
     [Fact]
-    public async Task Cover_ScaledTo480Wide()
+    public async Task Cover_PreviewIs480Wide_FullKeepsItsSize()
     {
-        var jpeg = await Thumbnails.CoverAsync(ToolPaths.FfmpegExe(), media.Cover, CancellationToken.None);
-        Assert.Equal((480, 720), MediaFixture.Size(_t.File("cover.jpg", jpeg)));
+        var cover = await Thumbnails.CoverAsync(ToolPaths.FfmpegExe(), media.Cover, CancellationToken.None);
+        Assert.Equal((480, 720), MediaFixture.Size(_t.File("preview.jpg", cover.Preview)));
+        Assert.Equal((800, 1200), MediaFixture.Size(_t.File("full.jpg", cover.Full)));
+    }
+
+    [Fact]
+    public async Task Cover_OddSize_FullKeepsItsSize()
+    {
+        var odd = Path.Combine(_t.Path, "odd.png");
+        MediaFixture.Ffmpeg(["-f", "lavfi", "-i", "testsrc=size=801x1201", "-frames:v", "1", odd]);
+        var cover = await Thumbnails.CoverAsync(ToolPaths.FfmpegExe(), odd, CancellationToken.None);
+        Assert.Equal((801, 1201), MediaFixture.Size(_t.File("full.jpg", cover.Full)));
     }
 
     [Fact]
@@ -84,9 +108,11 @@ public sealed class MediaTests(MediaFixture media) : IClassFixture<MediaFixture>
     [Fact]
     public async Task VideoSheet_Anamorphic_UsesDisplayAspect()
     {
-        var jpeg = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), media.Anamorphic, 4, CancellationToken.None);
+        var sheet = await Thumbnails.VideoSheetAsync(ToolPaths.FfmpegExe(), media.Anamorphic, 4, CancellationToken.None);
         // 16:9 tiles of 320x180, 4 columns x 6 rows.
-        Assert.Equal((1280, 1080), MediaFixture.Size(_t.File("dvd.jpg", jpeg)));
+        Assert.Equal((1280, 1080), MediaFixture.Size(_t.File("dvd.jpg", sheet.Preview)));
+        // 720x480 with SAR 32:27 displays as 852x480.
+        Assert.Equal((852 * 4, 480 * 6), MediaFixture.Size(_t.File("dvdfull.jpg", sheet.Full)));
     }
 
     [Fact]

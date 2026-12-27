@@ -73,6 +73,7 @@ public sealed class ArchiveJobMediaTests : IDisposable, IClassFixture<MediaFixtu
         var file = Assert.Single(Assert.Single(_repo.LoadAll()).Files);
         Assert.Equal("v1.cbz", file.File.RelativePath);
         Assert.True(file.HasThumbnail);
+        Assert.Equal((800, 1200), MediaFixture.Size(_src.File("stored.jpg", _repo.LoadImage(file.Id)!)));
         var listing = SevenZipTests.Run7z("l", "-slt", "-p" + result.Password, result.VolumePaths[0]);
         Assert.DoesNotContain("v1.png", listing);
     }

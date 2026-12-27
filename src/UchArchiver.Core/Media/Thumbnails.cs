@@ -2,13 +2,22 @@ using System.Globalization;
 
 namespace UchArchiver.Core.Media;
 
-/// <summary>Builds JPEG thumbnails with ffmpeg: a 4×6 frame sheet for videos, a scaled cover for manga.</summary>
+/// <summary>A small picture for lists and the full-quality one for the viewer, both JPEG.</summary>
+public sealed record MediaImage(byte[] Preview, byte[] Full);
+
+/// <summary>Builds JPEG thumbnails with ffmpeg: a 4×6 frame sheet for videos, the cover for manga.</summary>
 public static class Thumbnails
 {
     public const int Columns = 4;
     public const int Rows = 6;
     public const int FrameWidth = 320;
+
+    /// <summary>Frames of the full sheet are at most this long on their longer side; smaller videos are not enlarged.</summary>
+    public const int FullFrameMaxSide = 1280;
     public const int CoverMaxWidth = 480;
+    private static readonly string FullFrameScale =
+        $"'if(gte(iw,ih),trunc(min({FullFrameMaxSide},iw)/2)*2,-2)':'if(gte(iw,ih),-2,trunc(min({FullFrameMaxSide},ih)/2)*2)'";
+
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(120);
 
     /// <summary>
@@ -16,7 +25,7 @@ public static class Thumbnails
     /// Frames are grabbed one at a time (one decoder in memory, even for 4K), corrected for non-square pixels,
     /// then tiled in a second pass. Frames that cannot be grabbed are skipped.
     /// </summary>
-    public static async Task<byte[]> VideoSheetAsync(string ffmpegExe, string file, double durationSeconds, CancellationToken ct)
+    public static async Task<MediaImage> VideoSheetAsync(string ffmpegExe, string file, double durationSeconds, CancellationToken ct)
     {
         const int count = Columns * Rows;
         var dir = Directory.CreateTempSubdirectory("uch-thumbs-").FullName;
@@ -31,7 +40,7 @@ public static class Thumbnails
                     var frame = await FfmpegRunner.RunAsync(ffmpegExe,
                         ["-hide_banner", "-loglevel", "error", "-ss", t.ToString("0.###", CultureInfo.InvariantCulture), "-i", file,
                          "-frames:v", "1", "-an", "-sn",
-                         "-vf", $"scale='trunc(iw*sar/2)*2':ih,setsar=1,scale={FrameWidth}:-2",
+                         "-vf", $"scale='trunc(iw*sar/2)*2':ih,setsar=1,scale={FullFrameScale}",
                          "-c:v", "bmp", "-f", "image2", "pipe:1"], Timeout, ct);
                     if (frame.Length == 0) continue;
                     await File.WriteAllBytesAsync(Path.Combine(dir, $"f{grabbed:00}.bmp"), frame, ct);
@@ -44,9 +53,12 @@ public static class Thumbnails
             }
             if (grabbed == 0) throw new InvalidOperationException("ffmpeg could not read any frame.");
 
-            return await RunJpegAsync(ffmpegExe,
+            Task<byte[]> Tile(string filter, string quality) => RunJpegAsync(ffmpegExe,
                 ["-hide_banner", "-loglevel", "error", "-framerate", "1", "-i", Path.Combine(dir, "f%02d.bmp"),
-                 "-vf", $"tile={Columns}x{Rows}", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "pipe:1"], ct);
+                 "-vf", filter, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", quality, "-f", "image2", "pipe:1"], ct);
+            return new MediaImage(
+                await Tile($"scale={FrameWidth}:-2,tile={Columns}x{Rows}", "4"),
+                await Tile($"tile={Columns}x{Rows}", "3"));
         }
         finally
         {
@@ -54,11 +66,15 @@ public static class Thumbnails
         }
     }
 
-    /// <summary>The cover image as a JPEG at most 480 pixels wide.</summary>
-    public static Task<byte[]> CoverAsync(string ffmpegExe, string imageFile, CancellationToken ct) =>
-        RunJpegAsync(ffmpegExe,
+    /// <summary>The cover image: a preview at most 480 pixels wide, and the full picture at its original size.</summary>
+    public static async Task<MediaImage> CoverAsync(string ffmpegExe, string imageFile, CancellationToken ct) => new(
+        await RunJpegAsync(ffmpegExe,
             ["-hide_banner", "-loglevel", "error", "-i", imageFile, "-vf", $"scale='min({CoverMaxWidth},iw)':-2",
-             "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "pipe:1"], ct);
+             "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "pipe:1"], ct),
+        // Full colour resolution: covers have thin coloured lines and text.
+        await RunJpegAsync(ffmpegExe,
+            ["-hide_banner", "-loglevel", "error", "-i", imageFile, "-pix_fmt", "yuvj444p",
+             "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "2", "-f", "image2", "pipe:1"], ct));
 
     private static async Task<byte[]> RunJpegAsync(string exe, IReadOnlyList<string> args, CancellationToken ct)
     {

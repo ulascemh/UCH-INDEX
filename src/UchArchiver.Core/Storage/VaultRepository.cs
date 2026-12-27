@@ -15,17 +15,18 @@ public sealed class VaultRepository(Vault vault)
     private MasterKey Key => vault.Key;
 
     /// <summary>
-    /// Stores an archive, its files, their thumbnails (keyed by relative path) and any new vocabulary in one
-    /// transaction. Returns the archive id.
+    /// Stores an archive, its files, their thumbnails and full pictures (keyed by relative path) and any new
+    /// vocabulary in one transaction. Returns the archive id. A file's first row in thumbs is its thumbnail; the
+    /// full picture, if any, is the row after it.
     /// </summary>
     public long AddArchive(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
-        IReadOnlyDictionary<string, byte[]>? thumbnails = null)
+        IReadOnlyDictionary<string, byte[]>? thumbnails = null, IReadOnlyDictionary<string, byte[]>? images = null)
     {
-        lock (vault.Gate) return AddArchiveCore(rec, files, password, thumbnails);
+        lock (vault.Gate) return AddArchiveCore(rec, files, password, thumbnails, images);
     }
 
     private long AddArchiveCore(ArchiveRecord rec, IReadOnlyList<HashedFile> files, string password,
-        IReadOnlyDictionary<string, byte[]>? thumbnails)
+        IReadOnlyDictionary<string, byte[]>? thumbnails, IReadOnlyDictionary<string, byte[]>? images)
     {
         ArgumentNullException.ThrowIfNull(rec);
         ArgumentNullException.ThrowIfNull(files);
@@ -46,8 +47,10 @@ public sealed class VaultRepository(Vault vault)
         var thumbId = NextId("thumbs", tx);
         foreach (var f in files)
         {
-            if (thumbnails is not null && thumbnails.TryGetValue(f.RelativePath, out var thumb))
+            // The thumbnail first: readers rely on the order.
+            foreach (var pictures in new[] { thumbnails, images })
             {
+                if (pictures is null || !pictures.TryGetValue(f.RelativePath, out var thumb)) continue;
                 Insert(tx, "INSERT INTO thumbs(id, file_id, blob_enc) VALUES($id, $f, $b);",
                     ("$id", thumbId), ("$f", fileId),
                     ("$b", FieldCipher.Encrypt(Key, thumb, FieldCipher.Aad("thumbs", "blob", thumbId))));
@@ -135,12 +138,17 @@ public sealed class VaultRepository(Vault vault)
     }
 
     /// <summary>The thumbnail stored for a file, or null.</summary>
-    public byte[]? LoadThumbnail(long fileId)
+    public byte[]? LoadThumbnail(long fileId) => LoadPicture(fileId, "ASC");
+
+    /// <summary>The best picture stored for a file (only the thumbnail in older archives), or null.</summary>
+    public byte[]? LoadImage(long fileId) => LoadPicture(fileId, "DESC");
+
+    private byte[]? LoadPicture(long fileId, string order)
     {
         lock (vault.Gate)
         {
             using var cmd = Conn.CreateCommand();
-            cmd.CommandText = "SELECT id, blob_enc FROM thumbs WHERE file_id = $f ORDER BY id LIMIT 1;";
+            cmd.CommandText = $"SELECT id, blob_enc FROM thumbs WHERE file_id = $f ORDER BY id {order} LIMIT 1;";
             cmd.Parameters.AddWithValue("$f", fileId);
             using var r = cmd.ExecuteReader();
             return r.Read() ? FieldCipher.Decrypt(Key, (byte[])r[1], FieldCipher.Aad("thumbs", "blob", r.GetInt64(0))) : null;

@@ -99,9 +99,9 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             }
         }
 
-        var thumbnails = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var images = new Dictionary<string, MediaImage>(StringComparer.Ordinal);
         if (req.Type is ArchiveType.Video or ArchiveType.Manga)
-            files = await ReadMediaAsync(req, files, scan.Covers, thumbnails, progress, ct);
+            files = await ReadMediaAsync(req, files, scan.Covers, images, progress, ct);
 
         var password = Keyed.ArchivePassword(vault.Key, FolderHash.ContentHash(files));
         var totalBytes = files.Sum(f => f.Size);
@@ -142,7 +142,8 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
             {
                 EmptyDirectories = emptyDirs,
             };
-            var id = repo.AddArchive(record, files, password, thumbnails);
+            var id = repo.AddArchive(record, files, password,
+                images.ToDictionary(p => p.Key, p => p.Value.Preview), images.ToDictionary(p => p.Key, p => p.Value.Full));
             committed = true;
             var result = new ArchiveResult(id, number, password, volumes);
             // The archive is recorded: a failing progress handler must not undo it.
@@ -160,7 +161,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
     }
 
     private async Task<IReadOnlyList<HashedFile>> ReadMediaAsync(ArchiveRequest req, IReadOnlyList<HashedFile> files,
-        IReadOnlyDictionary<string, string> covers, Dictionary<string, byte[]> thumbnails, IProgress<JobProgress>? progress,
+        IReadOnlyDictionary<string, string> covers, Dictionary<string, MediaImage> images, IProgress<JobProgress>? progress,
         CancellationToken ct)
     {
         var ffmpeg = Path.Combine(_toolsDir, "ffmpeg.exe");
@@ -179,13 +180,13 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
                     var info = await VideoProbe.ProbeAsync(ffprobe, full, ct)
                         ?? throw new InvalidDataException("no readable video stream");
                     f = f with { Video = info };
-                    thumbnails[f.RelativePath] = await Thumbnails.VideoSheetAsync(ffmpeg, full, info.DurationSeconds, ct);
+                    images[f.RelativePath] = await Thumbnails.VideoSheetAsync(ffmpeg, full, info.DurationSeconds, ct);
                 }
                 else if (req.Type == ArchiveType.Manga && covers.TryGetValue(f.RelativePath, out var cover))
                 {
                     try
                     {
-                        thumbnails[f.RelativePath] = await Thumbnails.CoverAsync(ffmpeg, Path.Combine(req.SourceFolder, cover), ct);
+                        images[f.RelativePath] = await Thumbnails.CoverAsync(ffmpeg, Path.Combine(req.SourceFolder, cover), ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {

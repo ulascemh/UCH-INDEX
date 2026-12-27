@@ -89,6 +89,27 @@ public sealed class ChangePasswordTests : IDisposable
     }
 
     [Fact]
+    public void ChangePassword_LargePictures_ReencryptedInSmallBatches()
+    {
+        using (var v = Seed())
+        {
+            var files = Enumerable.Range(0, 5).Select(i => VaultRepositoryTests.File($"f{i}.mp4", "content" + i)).ToList();
+            new VaultRepository(v).AddArchive(VaultRepositoryTests.Rec(5), files, "pw5",
+                files.ToDictionary(f => f.RelativePath, _ => new byte[] { 1 }),
+                files.ToDictionary(f => f.RelativePath, f => Enumerable.Repeat((byte)f.RelativePath[1], 1000).ToArray()));
+            v.ReencryptBatchBytes = 1500;
+            v.ChangePassword("old-password", "new-password", KdfParams.Fast);
+        }
+        using var r = Vault.Open(Db, "new-password");
+        var repo = new VaultRepository(r);
+        foreach (var f in repo.LoadAll().Single(a => a.Record.Number == 5).Files)
+        {
+            Assert.Equal([1], repo.LoadThumbnail(f.Id));
+            Assert.Equal(Enumerable.Repeat((byte)f.File.RelativePath[1], 1000), repo.LoadImage(f.Id)!);
+        }
+    }
+
+    [Fact]
     public void ChangePassword_ManyRows_AllReencrypted()
     {
         using (var v = Seed())
