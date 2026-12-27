@@ -54,20 +54,29 @@ public partial class App : Application
         var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
         var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
         main = new MainWindow(vm);
+        void ShowSettings()
+        {
+            new SettingsWindow(new SettingsViewModel(_session!, dialogs)) { Owner = main }.ShowDialog();
+            vm.Refresh();
+        }
         main.NewArchiveRequested += () =>
         {
+            // Without a location there is nowhere to write the archive: ask for one first.
+            if (_session!.Settings.Roots.Count == 0) ShowSettings();
+            if (_session.Settings.Roots.Count == 0) return;
             var wizard = new NewArchiveViewModel(_session!, dialogs, new ShellRecycler(), root => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!).AvailableFreeSpace);
             new NewArchiveWindow(wizard) { Owner = main }.ShowDialog();
             vm.Refresh();
         };
-        main.SettingsRequested += () =>
-        {
-            new SettingsWindow(new SettingsViewModel(_session!, dialogs)) { Owner = main }.ShowDialog();
-            vm.Refresh();
-        };
+        main.SettingsRequested += ShowSettings;
         main.Closed += (_, _) => Shutdown();
         MainWindow = main;
         main.Show();
+        if (_session!.Settings.Roots.Count == 0)
+        {
+            log.Info("Add the folders or drives that hold your archives in Settings");
+            ShowSettings();
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

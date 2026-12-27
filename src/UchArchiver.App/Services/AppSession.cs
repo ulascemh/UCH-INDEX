@@ -32,7 +32,7 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     public VaultRepository Repo => _repo ?? throw new InvalidOperationException("The vault is locked.");
     public MemoryIndex Index { get; private set; } = MemoryIndex.Build([], []);
     public IReadOnlyList<StoredArchive> Archives { get; private set; } = [];
-    public VaultSettings Settings { get; private set; } = new() { Roots = VaultSettings.DefaultRoots };
+    public VaultSettings Settings { get; private set; } = new();
 
     public void CreateVault(string password, KdfParams? p = null)
     {
@@ -98,7 +98,7 @@ public sealed class AppSession(string baseDir, ConsoleLog log) : IDisposable
     {
         Archives = Repo.LoadAll();
         Index = MemoryIndex.Build(Archives, Repo.LoadVocab());
-        Settings = Vault.LoadSettings() ?? new VaultSettings { Roots = VaultSettings.DefaultRoots };
+        Settings = Vault.LoadSettings() ?? new VaultSettings();
     }
 
     private void Attach(Vault vault)

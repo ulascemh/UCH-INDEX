@@ -41,12 +41,12 @@ public class AppSessionTests
     }
 
     [Fact]
-    public void Settings_DefaultRoots_UntilSaved()
+    public void Settings_NoLocations_UntilSaved()
     {
         using var t = new TempDir();
         using var s = new AppSession(t.Path, new ConsoleLog());
         s.CreateVault("password1", KdfParams.Fast);
-        Assert.Equal(VaultSettings.DefaultRoots, s.Settings.Roots);
+        Assert.Empty(s.Settings.Roots);
         s.SaveSettings(new VaultSettings { Roots = [@"F:\"] });
         Assert.Equal([@"F:\"], s.Settings.Roots);
     }

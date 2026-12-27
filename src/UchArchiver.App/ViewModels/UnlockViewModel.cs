@@ -56,7 +56,7 @@ public sealed partial class UnlockViewModel : ObservableObject
                 await Task.Run(() =>
                 {
                     _session.CreateVault(password, _kdf);
-                    _session.SaveSettings(new VaultSettings { Roots = VaultSettings.DefaultRoots });
+                    _session.SaveSettings(new VaultSettings());
                 });
             }
             else

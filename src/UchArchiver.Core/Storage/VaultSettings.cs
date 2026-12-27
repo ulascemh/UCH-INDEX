@@ -3,12 +3,11 @@ namespace UchArchiver.Core.Storage;
 /// <summary>App settings stored encrypted inside the vault, so they travel with it.</summary>
 public sealed record VaultSettings
 {
+    /// <summary>Archive locations picked by the user; empty in a new vault.</summary>
     public IReadOnlyList<string> Roots { get; init; } = [];
 
     /// <summary>Folder that receives a copy of the vault after changes; null = no backup.</summary>
     public string? BackupFolder { get; init; }
-
-    public static IReadOnlyList<string> DefaultRoots { get; } = [@"E:\", @"F:\", @"H:\", @"G:\My Drive\ARCHIVES"];
 
     /// <summary>
     /// Archive roots must be absolute drive-letter paths (no network or device paths) and never on drive C: or D:.

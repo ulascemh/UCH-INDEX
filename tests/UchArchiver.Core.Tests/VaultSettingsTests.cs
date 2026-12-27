@@ -36,10 +36,6 @@ public class VaultSettingsTests
         Assert.True(File.ReadAllBytes(DbPath(t)).AsSpan().IndexOf(Encoding.UTF8.GetBytes("SecretRoot")) < 0);
     }
 
-    [Fact]
-    public void DefaultRoots_AreTheFourArchiveLocations() =>
-        Assert.Equal([@"E:\", @"F:\", @"H:\", @"G:\My Drive\ARCHIVES"], VaultSettings.DefaultRoots);
-
     [Theory]
     [InlineData(@"C:\", false)]
     [InlineData(@"c:\x", false)]

@@ -9,6 +9,8 @@ namespace UchArchiver.App.Tests;
 
 public sealed class SettingsViewModelTests : IDisposable
 {
+    private static readonly string[] Locations = [@"E:\", @"F:\", @"H:\", @"G:\My Drive\ARCHIVES"];
+
     private readonly TempDir _base = new();
     private readonly AppSession _session;
     private readonly FakeDialogs _dialogs = new();
@@ -17,6 +19,7 @@ public sealed class SettingsViewModelTests : IDisposable
     {
         _session = new AppSession(_base.Path, new ConsoleLog());
         _session.CreateVault("password1", KdfParams.Fast);
+        _session.SaveSettings(new VaultSettings { Roots = Locations });
     }
 
     public void Dispose()
@@ -27,7 +30,7 @@ public sealed class SettingsViewModelTests : IDisposable
 
     [Fact]
     public void StartsWithCurrentRoots() =>
-        Assert.Equal(VaultSettings.DefaultRoots, new SettingsViewModel(_session, _dialogs).Roots);
+        Assert.Equal(Locations, new SettingsViewModel(_session, _dialogs).Roots);
 
     [Fact]
     public void AddRoot_RejectsC()
@@ -74,7 +77,7 @@ public sealed class SettingsViewModelTests : IDisposable
         vm.ChooseBackupFolderCommand.Execute(null);
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.Equal(dest.Path, _session.Settings.BackupFolder);
-        Assert.Equal(VaultSettings.DefaultRoots, _session.Settings.Roots);
+        Assert.Equal(Locations, _session.Settings.Roots);
         // Saving settings also refreshes the backup.
         Assert.True(File.Exists(Path.Combine(dest.Path, AppSession.BackupFileName)));
 

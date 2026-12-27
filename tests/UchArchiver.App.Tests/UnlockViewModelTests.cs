@@ -46,7 +46,7 @@ public sealed class UnlockViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task FirstRun_Valid_CreatesVault_SavesDefaultRoots_RaisesSucceeded()
+    public async Task FirstRun_Valid_CreatesVault_WithoutLocations_RaisesSucceeded()
     {
         var vm = Vm();
         var raised = false;
@@ -57,7 +57,10 @@ public sealed class UnlockViewModelTests : IDisposable
         Assert.True(raised);
         Assert.Null(vm.Error);
         Assert.True(_session.IsUnlocked);
-        Assert.Equal(VaultSettings.DefaultRoots, _session.Vault.LoadSettings()!.Roots);
+        // The user picks the locations: nothing is scanned, so numbering starts at 1.
+        Assert.Empty(_session.Settings.Roots);
+        Assert.Empty(_session.Vault.LoadSettings()!.Roots);
+        Assert.Equal(1, _session.Vault.ReserveArchiveNumber());
     }
 
     [Fact]
