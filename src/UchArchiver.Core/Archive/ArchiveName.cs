@@ -27,6 +27,13 @@ public static partial class ArchiveName
         return true;
     }
 
+    /// <summary>The number of any archive part, also one 7-Zip has not finished ("NNNNN.NNN.tmp").</summary>
+    public static bool TryParsePart(string fileName, out int number)
+    {
+        number = PartialRegex().IsMatch(fileName) ? int.Parse(fileName.AsSpan(0, 5)) : 0;
+        return number > 0;
+    }
+
     /// <summary>Full paths of all volumes of the given archive in root (empty if root is missing).</summary>
     public static IEnumerable<string> ExistingVolumes(string root, int number)
     {

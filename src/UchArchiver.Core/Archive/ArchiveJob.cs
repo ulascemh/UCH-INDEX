@@ -32,7 +32,7 @@ public sealed class InsufficientSpaceException(long required, long available)
 }
 
 /// <summary>
-/// Archives one folder end to end: hash, derive password, check space, reserve number, compress,
+/// Archives one folder end to end: hash, derive password, check space, pick a number, compress,
 /// verify, then record in the vault. Partial volumes are removed on any failure or cancel.
 /// </summary>
 public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip sevenZip, ConsoleLog log,
@@ -113,12 +113,10 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         var available = _freeSpace(req.TargetRoot);
         if (available < required) throw new InsufficientSpaceException(required, available);
 
-        // Archive numbers are global: never reuse a number that exists on any known archive location.
-        var highestOnDisk = HighestNumberOnDisk([req.TargetRoot, .. req.KnownRoots ?? []], log);
-        if (highestOnDisk > 0) vault.EnsureNextArchiveNumberAtLeast(highestOnDisk + 1);
-        var number = vault.ReserveArchiveNumber();
+        // Archive numbers are global. The number is only taken once the archive is recorded.
+        var number = NextNumber(req);
         var baseName = ArchiveName.Base(number);
-        if (ArchiveName.ExistingVolumes(req.TargetRoot, number).Any())
+        if (ArchiveName.PartialFiles(req.TargetRoot, number).Any())
             throw new IOException($"Archive {baseName} already exists in {req.TargetRoot}.");
 
         var committed = false;
@@ -209,31 +207,21 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         return result;
     }
 
-    private static int HighestNumberOnDisk(IEnumerable<string> roots, ConsoleLog log)
+    /// <summary>
+    /// The lowest free number. While a location is not connected the numbers used there are unknown, so gaps wait and
+    /// the archive gets a number after the highest one ever seen.
+    /// </summary>
+    private int NextNumber(ArchiveRequest req)
     {
-        var max = 0;
-        foreach (var root in roots)
-        {
-            if (!Directory.Exists(root))
-            {
-                log.Warn($"Archive location {root} is not available; its archive numbers could not be checked");
-                continue;
-            }
-            try
-            {
-                foreach (var path in Directory.EnumerateFiles(root, "?????.???"))
-                {
-                    var name = Path.GetFileName(path);
-                    if (name.Length == 9 && name[5] == '.' && int.TryParse(name.AsSpan(0, 5), out var n) && name[6..].All(char.IsAsciiDigit))
-                        max = Math.Max(max, n);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log.Warn($"Archive location {root} is not available; its archive numbers could not be checked ({ex.Message})");
-            }
-        }
-        return max;
+        var usage = new ArchiveNumbers(repo, log).Usage([req.TargetRoot, .. req.KnownRoots ?? []]);
+        if (usage.HighestOnDisk > 0) vault.EnsureNextArchiveNumberAtLeast(usage.HighestOnDisk + 1);
+        if (usage.Unavailable.Count == 0) return usage.LowestFree();
+
+        foreach (var root in usage.Unavailable)
+            log.Warn($"Archive location {root} is not available; its archive numbers could not be checked, so free numbers are not filled this time");
+        var next = Math.Max(vault.NextArchiveNumber(), usage.Highest + 1);
+        return next <= ArchiveName.Max ? next
+            : throw new InvalidOperationException("Connect all archive locations: free numbers can only be found with all of them.");
     }
 
     private static async Task DeleteVolumesAsync(string root, int number)

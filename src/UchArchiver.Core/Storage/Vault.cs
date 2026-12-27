@@ -113,21 +113,14 @@ public sealed class Vault : IDisposable
         }
     }
 
-    /// <summary>Reserves the next global archive number and commits the increment immediately.</summary>
-    public int ReserveArchiveNumber()
+    /// <summary>
+    /// One past the highest archive number ever seen on a location. Only needed while a location is not connected;
+    /// otherwise new archives get the lowest free number.
+    /// </summary>
+    public int NextArchiveNumber()
     {
-        lock (Gate) return ReserveArchiveNumberCore();
-    }
-
-    private int ReserveArchiveNumberCore()
-    {
-        using var tx = Connection.BeginTransaction();
-        var next = int.Parse(FieldCipher.DecryptString(Key, GetMeta(Connection, "counter", tx), CounterAad), CultureInfo.InvariantCulture);
-        if (next > Archive.ArchiveName.Max)
-            throw new InvalidOperationException("All archive numbers up to 99999 are used.");
-        SetMeta(Connection, tx, "counter", FieldCipher.EncryptString(Key, (next + 1).ToString(CultureInfo.InvariantCulture), CounterAad));
-        tx.Commit();
-        return next;
+        lock (Gate)
+            return int.Parse(FieldCipher.DecryptString(Key, GetMeta(Connection, "counter"), CounterAad), CultureInfo.InvariantCulture);
     }
 
     /// <summary>Settings saved in the vault, or null if never saved.</summary>
@@ -298,13 +291,6 @@ public sealed class Vault : IDisposable
             write.Parameters.AddWithValue("$id", id);
             write.ExecuteNonQuery();
         }
-    }
-
-    internal void SetNextArchiveNumber(int next)
-    {
-        using var tx = Connection.BeginTransaction();
-        SetMeta(Connection, tx, "counter", FieldCipher.EncryptString(Key, next.ToString(CultureInfo.InvariantCulture), CounterAad));
-        tx.Commit();
     }
 
     public void Dispose()

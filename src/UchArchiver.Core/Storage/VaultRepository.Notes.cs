@@ -43,18 +43,18 @@ public sealed partial class VaultRepository
         var used = blank ? [] : NoteMarkdown.ImageSources(note.Markdown).ToHashSet(StringComparer.Ordinal);
         foreach (var (id, source) in NoteImagesCore(archiveId, tx))
             if (source is null || !used.Contains(source) || note.Images.ContainsKey(source))
-                Insert(tx, "DELETE FROM note_images WHERE id = $id;", ("$id", id));
+                Execute(tx, "DELETE FROM note_images WHERE id = $id;", ("$id", id));
 
-        Insert(tx, "DELETE FROM notes WHERE archive_id = $a;", ("$a", archiveId));
+        Execute(tx, "DELETE FROM notes WHERE archive_id = $a;", ("$a", archiveId));
         if (blank) return;
-        Insert(tx, "INSERT INTO notes(archive_id, blob_enc) VALUES($a, $b);", ("$a", archiveId),
+        Execute(tx, "INSERT INTO notes(archive_id, blob_enc) VALUES($a, $b);", ("$a", archiveId),
             ("$b", FieldCipher.EncryptString(Key, note.Markdown, FieldCipher.Aad("notes", "blob", archiveId))));
 
         var imageId = NextId("note_images", tx);
         foreach (var (source, bytes) in note.Images)
         {
             if (!used.Contains(source)) continue;
-            Insert(tx, "INSERT INTO note_images(id, archive_id, source_enc, blob_enc) VALUES($id, $a, $s, $b);",
+            Execute(tx, "INSERT INTO note_images(id, archive_id, source_enc, blob_enc) VALUES($id, $a, $s, $b);",
                 ("$id", imageId), ("$a", archiveId),
                 ("$s", FieldCipher.EncryptString(Key, source, FieldCipher.Aad("note_images", "source", imageId))),
                 ("$b", FieldCipher.Encrypt(Key, bytes, FieldCipher.Aad("note_images", "blob", imageId))));

@@ -46,33 +46,24 @@ public class VaultTests
     }
 
     [Fact]
-    public void ReserveArchiveNumber_StartsAt1_Increments_PersistsAcrossReopen()
+    public void NextArchiveNumber_StartsAt1_StaysUntilMoved_PersistsAcrossReopen()
     {
         using var t = new TempDir();
         using (var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast))
         {
-            Assert.Equal(1, v.ReserveArchiveNumber());
-            Assert.Equal(2, v.ReserveArchiveNumber());
+            Assert.Equal(1, v.NextArchiveNumber());
+            Assert.Equal(1, v.NextArchiveNumber());
+            v.EnsureNextArchiveNumberAtLeast(3);
         }
         using var v2 = Vault.Open(DbPath(t), "pw");
-        Assert.Equal(3, v2.ReserveArchiveNumber());
-    }
-
-    [Fact]
-    public void ReserveArchiveNumber_Past99999_Throws()
-    {
-        using var t = new TempDir();
-        using var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast);
-        v.SetNextArchiveNumber(99999);
-        Assert.Equal(99999, v.ReserveArchiveNumber());
-        Assert.Throws<InvalidOperationException>(() => v.ReserveArchiveNumber());
+        Assert.Equal(3, v2.NextArchiveNumber());
     }
 
     [Fact]
     public void DbFile_DoesNotContainVerifierPlaintext()
     {
         using var t = new TempDir();
-        using (var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast)) v.ReserveArchiveNumber();
+        using (var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast)) v.EnsureNextArchiveNumberAtLeast(2);
         var bytes = File.ReadAllBytes(DbPath(t));
         Assert.Equal(-1, bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes("UCH-ARCHIVER")));
     }
@@ -92,9 +83,9 @@ public class VaultTests
         using var t = new TempDir();
         using var v = Vault.Create(DbPath(t), "pw", KdfParams.Fast);
         v.EnsureNextArchiveNumberAtLeast(701);
-        Assert.Equal(701, v.ReserveArchiveNumber());
+        Assert.Equal(701, v.NextArchiveNumber());
         v.EnsureNextArchiveNumberAtLeast(5);
-        Assert.Equal(702, v.ReserveArchiveNumber());
+        Assert.Equal(701, v.NextArchiveNumber());
     }
 
     [Fact]

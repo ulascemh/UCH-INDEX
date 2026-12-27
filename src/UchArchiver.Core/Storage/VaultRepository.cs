@@ -39,7 +39,7 @@ public sealed partial class VaultRepository(Vault vault)
 
         using var tx = Conn.BeginTransaction();
         var archiveId = NextId("archives", tx);
-        Insert(tx, "INSERT INTO archives(id, payload_enc, password_enc) VALUES($id, $p, $pw);",
+        Execute(tx, "INSERT INTO archives(id, payload_enc, password_enc) VALUES($id, $p, $pw);",
             ("$id", archiveId),
             ("$p", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(rec, Json), FieldCipher.Aad("archives", "payload", archiveId))),
             ("$pw", FieldCipher.EncryptString(Key, password, FieldCipher.Aad("archives", "password", archiveId))));
@@ -52,13 +52,13 @@ public sealed partial class VaultRepository(Vault vault)
             foreach (var pictures in new[] { thumbnails, images })
             {
                 if (pictures is null || !pictures.TryGetValue(f.RelativePath, out var thumb)) continue;
-                Insert(tx, "INSERT INTO thumbs(id, file_id, blob_enc) VALUES($id, $f, $b);",
+                Execute(tx, "INSERT INTO thumbs(id, file_id, blob_enc) VALUES($id, $f, $b);",
                     ("$id", thumbId), ("$f", fileId),
                     ("$b", FieldCipher.Encrypt(Key, thumb, FieldCipher.Aad("thumbs", "blob", thumbId))));
                 thumbId++;
             }
             ArgumentNullException.ThrowIfNull(f.Sha3, nameof(HashedFile.Sha3));
-            Insert(tx, "INSERT INTO files(id, archive_id, fp, payload_enc) VALUES($id, $a, $fp, $p);",
+            Execute(tx, "INSERT INTO files(id, archive_id, fp, payload_enc) VALUES($id, $a, $fp, $p);",
                 ("$id", fileId), ("$a", archiveId),
                 ("$fp", Keyed.Fingerprint(Key, f.Sha3)),
                 ("$p", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(f, Json), FieldCipher.Aad("files", "payload", fileId))));
@@ -69,7 +69,7 @@ public sealed partial class VaultRepository(Vault vault)
         foreach (var v in VocabFrom(rec.Fields))
         {
             if (!existingVocab.Add(VocabKey(v.Kind, v.Value))) continue;
-            Insert(tx, "INSERT INTO vocab(id, blob_enc) VALUES($id, $b);",
+            Execute(tx, "INSERT INTO vocab(id, blob_enc) VALUES($id, $b);",
                 ("$id", vocabId),
                 ("$b", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(v, Json), FieldCipher.Aad("vocab", "blob", vocabId))));
             vocabId++;
@@ -181,13 +181,72 @@ public sealed partial class VaultRepository(Vault vault)
         }
     }
 
-    private int ArchiveNumberCore(long archiveId)
+    private int ArchiveNumberCore(long archiveId) => LoadRecordCore(archiveId).Number;
+
+    /// <summary>One archive without its files.</summary>
+    public ArchiveRecord LoadRecord(long archiveId)
+    {
+        lock (vault.Gate) return LoadRecordCore(archiveId);
+    }
+
+    private ArchiveRecord LoadRecordCore(long archiveId)
     {
         using var cmd = Conn.CreateCommand();
         cmd.CommandText = "SELECT payload_enc FROM archives WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", archiveId);
-        var blob = (byte[])cmd.ExecuteScalar()!;
-        return Deserialize<ArchiveRecord>(blob, FieldCipher.Aad("archives", "payload", archiveId)).Number;
+        var blob = cmd.ExecuteScalar() as byte[] ?? throw new KeyNotFoundException($"Archive {archiveId} not found.");
+        return Deserialize<ArchiveRecord>(blob, FieldCipher.Aad("archives", "payload", archiveId));
+    }
+
+    /// <summary>All archives without their files: much faster than <see cref="LoadAll"/>.</summary>
+    public IReadOnlyList<(long Id, ArchiveRecord Record)> LoadRecords()
+    {
+        lock (vault.Gate) return LoadRecordsCore();
+    }
+
+    private List<(long Id, ArchiveRecord Record)> LoadRecordsCore()
+    {
+        using var cmd = Conn.CreateCommand();
+        cmd.CommandText = "SELECT id, payload_enc FROM archives ORDER BY id;";
+        using var r = cmd.ExecuteReader();
+        var list = new List<(long, ArchiveRecord)>();
+        while (r.Read())
+        {
+            var id = r.GetInt64(0);
+            list.Add((id, Deserialize<ArchiveRecord>((byte[])r[1], FieldCipher.Aad("archives", "payload", id))));
+        }
+        return list;
+    }
+
+    /// <summary>Deletes an archive's entry with its files, pictures and notes.</summary>
+    public void RemoveArchive(long archiveId)
+    {
+        lock (vault.Gate)
+        {
+            using var tx = Conn.BeginTransaction();
+            Execute(tx, "DELETE FROM thumbs WHERE file_id IN (SELECT id FROM files WHERE archive_id = $a);", ("$a", archiveId));
+            foreach (var table in new[] { "files", "trees", "notes", "note_images" })
+                Execute(tx, $"DELETE FROM {table} WHERE archive_id = $a;", ("$a", archiveId));
+            Execute(tx, "DELETE FROM archives WHERE id = $a;", ("$a", archiveId));
+            tx.Commit();
+        }
+    }
+
+    /// <summary>Records another number for an archive.</summary>
+    /// <exception cref="InvalidOperationException">Another archive in the vault has this number.</exception>
+    public void SetArchiveNumber(long archiveId, int number)
+    {
+        lock (vault.Gate)
+        {
+            var records = LoadRecordsCore();
+            if (records.Any(r => r.Id != archiveId && r.Record.Number == number))
+                throw new InvalidOperationException($"Archive number {number:D5} is already used in the vault.");
+            var record = LoadRecordCore(archiveId) with { Number = number };
+            using var tx = Conn.BeginTransaction();
+            Execute(tx, "UPDATE archives SET payload_enc = $p WHERE id = $id;", ("$id", archiveId),
+                ("$p", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(record, Json), FieldCipher.Aad("archives", "payload", archiveId))));
+            tx.Commit();
+        }
     }
 
     public IReadOnlyList<long> FindArchiveIdsContaining(byte[] fileSha3)
@@ -249,7 +308,7 @@ public sealed partial class VaultRepository(Vault vault)
         return (long)cmd.ExecuteScalar()!;
     }
 
-    private void Insert(SqliteTransaction tx, string sql, params (string Name, object Value)[] args)
+    private void Execute(SqliteTransaction tx, string sql, params (string Name, object Value)[] args)
     {
         using var cmd = Conn.CreateCommand();
         cmd.Transaction = tx;

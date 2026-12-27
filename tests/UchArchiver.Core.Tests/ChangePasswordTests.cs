@@ -48,7 +48,7 @@ public sealed class ChangePasswordTests : IDisposable
         Assert.Equal([0xFF, 0xD8, 7], repo.LoadThumbnail(a.Files.Single(f => f.HasThumbnail).Id));
         Assert.Contains(repo.LoadVocab(), x => x.Value == "Çağla Şen");
         Assert.Equal([@"E:\x"], r.LoadSettings()!.Roots);
-        Assert.Equal(12, r.ReserveArchiveNumber());
+        Assert.Equal(12, r.NextArchiveNumber());
     }
 
     [Fact]

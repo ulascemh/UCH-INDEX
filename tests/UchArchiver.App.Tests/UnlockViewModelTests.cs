@@ -60,7 +60,7 @@ public sealed class UnlockViewModelTests : IDisposable
         // The user picks the locations: nothing is scanned, so numbering starts at 1.
         Assert.Empty(_session.Settings.Roots);
         Assert.Empty(_session.Vault.LoadSettings()!.Roots);
-        Assert.Equal(1, _session.Vault.ReserveArchiveNumber());
+        Assert.Equal(1, _session.Vault.NextArchiveNumber());
     }
 
     [Fact]

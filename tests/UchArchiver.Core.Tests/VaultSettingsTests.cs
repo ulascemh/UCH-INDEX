@@ -63,7 +63,7 @@ public class VaultSettingsTests
         {
             for (var i = 2; i <= 201; i++)
             {
-                v.ReserveArchiveNumber();
+                v.EnsureNextArchiveNumberAtLeast(i + 1);
                 repo.AddArchive(VaultRepositoryTests.Rec(i), [VaultRepositoryTests.File($"f{i}", $"f{i}")], $"p{i}");
             }
             cts.Cancel();

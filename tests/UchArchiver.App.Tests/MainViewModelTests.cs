@@ -249,8 +249,8 @@ public sealed class MainViewModelTests : IDisposable
     public void Refresh_LearnsHighestNumberOnDisk()
     {
         _ = Vm();
-        // Root holds 00001.001 and 00009.001: the next archive must not reuse any of them.
-        Assert.Equal(10, _session.Vault.ReserveArchiveNumber());
+        // Root holds 00001.001 and 00009.001: with a location unplugged, numbering continues after them.
+        Assert.Equal(10, _session.Vault.NextArchiveNumber());
     }
 
     private void AddVideoArchive(int number)

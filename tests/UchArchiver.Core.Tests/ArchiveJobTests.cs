@@ -228,10 +228,47 @@ public sealed class ArchiveJobTests : IDisposable
         other.File("00005.002", "old");
         _src.File("a.txt", "a");
         var result = await Job().RunAsync(Req() with { KnownRoots = [other.Path, _target.Path] }, null, CancellationToken.None);
-        Assert.Equal(6, result.Number);
-        Assert.Equal(["00006.001"], TargetFiles());
+        Assert.Equal(2, result.Number);
+        Assert.Equal(["00002.001"], TargetFiles());
         var next = await Job().RunAsync(Req() with { KnownRoots = [other.Path, _target.Path] }, null, CancellationToken.None);
-        Assert.Equal(7, next.Number);
+        Assert.Equal(3, next.Number);
+    }
+
+    [Fact]
+    public async Task Run_FillsTheGapOfARemovedArchive()
+    {
+        _src.File("a.txt", "a");
+        await Job().RunAsync(Req(), null, CancellationToken.None);
+        var second = await Job().RunAsync(Req(), null, CancellationToken.None);
+        await Job().RunAsync(Req(), null, CancellationToken.None);
+        File.Delete(second.VolumePaths[0]);
+        // Deleted in File Explorer, but still in the vault: not free yet.
+        Assert.Equal(4, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+        new ArchiveNumbers(_repo, _log).Remove(second.ArchiveId, [_target.Path]);
+        Assert.Equal(2, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+        Assert.Equal(5, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+    }
+
+    [Fact]
+    public async Task Run_LocationNotConnected_ContinuesAfterTheHighestEverSeen()
+    {
+        _src.File("a.txt", "a");
+        _target.File("00005.001", "old");
+        _vault.EnsureNextArchiveNumberAtLeast(9);
+        var offline = Path.Combine(Path.GetTempPath(), "uch-offline-" + Guid.NewGuid());
+        Assert.Equal(9, (await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None)).Number);
+        Assert.Equal(10, (await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None)).Number);
+        Assert.Equal(1, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+    }
+
+    [Fact]
+    public async Task Run_Cancelled_DoesNotUseUpTheNumber()
+    {
+        _src.File("a.txt", "a");
+        using var cts = new CancellationTokenSource();
+        var cancel = new SyncProgress<JobProgress>(p => { if (p.Stage == "Verifying") cts.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Job().RunAsync(Req(), cancel, cts.Token));
+        Assert.Equal(1, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
     }
 
     [Fact]
