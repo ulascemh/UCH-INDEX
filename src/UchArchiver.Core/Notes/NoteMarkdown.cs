@@ -11,7 +11,7 @@ namespace UchArchiver.Core.Notes;
 public static partial class NoteMarkdown
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UseYamlFrontMatter().UsePipeTables().UseEmphasisExtras().UseTaskLists().UseAutoLinks().Build();
+        .UseYamlFrontMatter().UsePipeTables().UseEmphasisExtras().UseTaskLists().UseAutoLinks().UsePreciseSourceLocation().Build();
 
     /// <summary>The parsed note, or null when it is nested too deeply to be real text (show it as plain text).</summary>
     public static MarkdownDocument? Parse(string markdown)
@@ -44,6 +44,26 @@ public static partial class NoteMarkdown
             return HtmlImage().Matches(html).Select(m => WebUtility.HtmlDecode(m.Groups["src"].Value).Trim()).Where(x => x.Length > 0).ToList();
         }
         catch (RegexMatchTimeoutException) { return []; }
+    }
+
+    /// <summary>The text without any use of one picture.</summary>
+    public static string RemoveImage(string markdown, string source)
+    {
+        if (Parse(markdown) is not { } doc) return markdown;
+        var spans = new List<(int Start, int Length)>();
+        foreach (var node in doc.Descendants())
+        {
+            if (node is LinkInline { IsImage: true } image && image.Url == source) spans.Add((image.Span.Start, image.Span.Length));
+            else if (node is HtmlInline or HtmlBlock)
+            {
+                var html = markdown.Substring(node.Span.Start, Math.Min(node.Span.Length, markdown.Length - node.Span.Start));
+                foreach (Match tag in HtmlTag().Matches(html))
+                    if (HtmlImages(tag.Value).Contains(source)) spans.Add((node.Span.Start + tag.Index, tag.Length));
+            }
+        }
+        // From the end, so that earlier positions stay valid.
+        foreach (var (start, length) in spans.Distinct().OrderByDescending(s => s.Start)) markdown = markdown.Remove(start, length);
+        return markdown;
     }
 
     /// <summary>The text of a piece of HTML, without its tags.</summary>

@@ -56,7 +56,20 @@ public sealed partial class NoteEditorViewModel : ObservableObject
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))] private bool _isBusy;
     [ObservableProperty] private string _status = "";
 
-    partial void OnMarkdownChanged(string value) => IsDirty = true;
+    partial void OnMarkdownChanged(string value)
+    {
+        IsDirty = true;
+        if (IsBusy || Missing.Count == 0) return;
+        // A picture whose line was deleted or corrected is no longer missing.
+        var used = NoteMarkdown.ImageSources(value);
+        var gone = Missing.Where(m => !used.Contains(m.Source)).ToList();
+        if (gone.Count == 0) return;
+        foreach (var m in gone) Missing.Remove(m);
+        Status = Missing.Count == 0 ? "" : MissingStatus(Missing.Count);
+    }
+
+    private static string MissingStatus(int count) =>
+        $"Saved, but {count} picture(s) are missing. Paste, choose or remove them in the list above, then save again.";
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))] private int _adding;
 
@@ -116,7 +129,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject
             Missing.Clear();
             foreach (var m in failed) Missing.Add(m);
             Status = failed.Count == 0 ? "Saved"
-                : $"Saved, but {failed.Count} picture(s) are missing. Paste or choose them in the list above, then save again.";
+                : MissingStatus(failed.Count);
         }
         catch (OperationCanceledException)
         {
@@ -189,6 +202,14 @@ public sealed partial class NoteEditorViewModel : ObservableObject
         IsDirty = true;
         Status = Missing.Count == 0 ? "All pictures are here. Save to keep them." : Status;
         PictureChanged?.Invoke(missing.Source);
+    }
+
+    /// <summary>Gives up on a picture that could not be fetched: takes it out of the text.</summary>
+    public void RemoveMissing(MissingPicture missing)
+    {
+        Markdown = NoteMarkdown.RemoveImage(Markdown, missing.Source);
+        Missing.Remove(missing);
+        if (Missing.Count == 0) Status = "";
     }
 
     private async Task<byte[]?> ReadAsync(Func<NoteImageFetcher, Task<byte[]>> read)

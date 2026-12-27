@@ -129,6 +129,31 @@ public class NoteEditorViewModelTests
     }
 
     [Fact]
+    public async Task MissingPicture_GoesAway_WhenItsLineIsDeletedOrCorrected()
+    {
+        var vm = Vm("![](https://s.com/one.png)\n![](https://s.com/two.png)");
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(2, vm.Missing.Count);
+        vm.Markdown = "![](https://s.com/two.png)";
+        Assert.Equal("https://s.com/two.png", Assert.Single(vm.Missing).Source);
+        Assert.Contains("1 picture(s)", vm.Status);
+        vm.Markdown = "![](https://s.com/corrected.png)";
+        Assert.Empty(vm.Missing);
+        Assert.Equal("", vm.Status);
+    }
+
+    [Fact]
+    public async Task RemoveMissing_TakesThePictureOutOfTheText()
+    {
+        var vm = Vm("text ![](https://s.com/bad.png)");
+        await vm.SaveCommand.ExecuteAsync(null);
+        vm.RemoveMissing(vm.Missing[0]);
+        Assert.Empty(vm.Missing);
+        Assert.Equal("text ", vm.Markdown);
+        Assert.True(vm.IsDirty);
+    }
+
+    [Fact]
     public async Task AddPicture_NeverReusesAName()
     {
         var vm = Vm("![x](picture-1)", "picture-2");

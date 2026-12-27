@@ -159,6 +159,19 @@ public class NoteViewTests
     });
 
     [Fact]
+    public void Messages_BelongToTheTopWindow_EvenWhenTheAppIsNotActive() => OnSta(() =>
+    {
+        var main = new Window { ShowActivated = false };
+        var editor = new Window { ShowActivated = false };
+        var closed = new Window();
+        main.Show();
+        editor.Show();
+        Assert.Same(editor, UchArchiver.App.Services.WpfDialogs.TopWindow([main, editor, closed]));
+        main.Close();
+        editor.Close();
+    });
+
+    [Fact]
     public void EditorWindow_PreviewsText_InsertsPictures_AndSaves() => OnSta(() =>
     {
         UchArchiver.Core.Model.NoteContent? saved = null;

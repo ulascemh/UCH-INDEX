@@ -20,6 +20,8 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <DockPanel Margin="0,3">
+                            <Button DockPanel.Dock="Right" Content="Remove" Click="OnRemoveMissing" Margin="6,0,0,0"
+                                    ToolTip="Take this picture out of the text." />
                             <Button DockPanel.Dock="Right" Content="Choose file…" Click="OnChooseMissing" Margin="6,0,0,0" />
                             <Button DockPanel.Dock="Right" Content="Paste" Click="OnPasteMissing" Margin="6,0,0,0"
                                     ToolTip="Copy the picture in your browser (right-click, Copy image), then click here." />

@@ -133,6 +133,11 @@ public partial class NoteEditorWindow : Window
             "UCH Archiver", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
+    private void OnRemoveMissing(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsBusy && (sender as FrameworkElement)?.DataContext is MissingPicture missing) _vm.RemoveMissing(missing);
+    }
+
     private async void OnChooseMissing(object sender, RoutedEventArgs e)
     {
         if (_vm.IsBusy || (sender as FrameworkElement)?.DataContext is not MissingPicture missing) return;

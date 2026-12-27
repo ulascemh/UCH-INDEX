@@ -50,7 +50,7 @@ public partial class App : Application
         MainWindow? main = null;
         var clipboard = _secrets = new SecretClipboard(new WpfClipboard());
         // Dialogs belong to the window in front (e.g. the New Archive window), else the main window.
-        var dialogs = new WpfDialogs(() => Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? main, clipboard);
+        var dialogs = new WpfDialogs(() => WpfDialogs.TopWindow(Windows.OfType<Window>()) ?? main, clipboard);
         var console = new ConsoleViewModel(log, a => Dispatcher.BeginInvoke(a));
         var vm = new MainViewModel(_session!, dialogs, clipboard, new ProcessLauncher(), console);
         main = new MainWindow(vm);

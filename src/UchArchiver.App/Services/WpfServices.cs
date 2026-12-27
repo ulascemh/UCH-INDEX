@@ -55,6 +55,16 @@ public sealed class ProcessLauncher : IProcessLauncher
 
 public sealed class WpfDialogs(Func<Window?> owner, SecretClipboard clipboard) : IDialogs
 {
+    /// <summary>
+    /// The window a message belongs to: the active one, else the one opened last. After a drop from another program no
+    /// window is active, and a message on the main window would open behind the dialog in front of it.
+    /// </summary>
+    internal static Window? TopWindow(IEnumerable<Window> windows)
+    {
+        var visible = windows.Where(w => w.IsVisible).ToList();
+        return visible.FirstOrDefault(w => w.IsActive) ?? visible.LastOrDefault();
+    }
+
     public string? PickFolder(string title)
     {
         var dlg = new OpenFolderDialog { Title = title, Multiselect = false };

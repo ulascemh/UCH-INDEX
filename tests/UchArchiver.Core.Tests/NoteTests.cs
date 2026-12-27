@@ -62,6 +62,16 @@ public sealed class NoteTests : IDisposable
         Assert.Equal([1, 2, 3], images["picture-2"]);
     }
 
+    [Theory]
+    [InlineData("a ![x](bad.png) b", "a  b")]
+    [InlineData("![x](bad.png \"title\")\n\n![y](good.png)", "\n\n![y](good.png)")]
+    [InlineData("[![x](bad.png)](https://s.com) ![x](bad.png)", "[](https://s.com) ")]
+    [InlineData("<p><img width=3 src=\"bad.png\"> text</p>", "<p> text</p>")]
+    [InlineData("in <img src='bad.png'/> line", "in  line")]
+    [InlineData("İ ş `![x](bad.png)` stays, ![x](bad.png) goes", "İ ş `![x](bad.png)` stays,  goes")]
+    public void RemoveImage_TakesOutOnlyThatPicture(string before, string after) =>
+        Assert.Equal(after, NoteMarkdown.RemoveImage(before, "bad.png"));
+
     [Fact]
     public void PlainText_HasWordsWithoutSyntaxOrPictureLinks()
     {
