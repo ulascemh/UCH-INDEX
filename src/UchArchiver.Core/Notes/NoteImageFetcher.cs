@@ -98,6 +98,10 @@ public sealed class NoteImageFetcher(HttpClient http, string ffmpegExe, long max
         {
             throw new NoteImageException("The site took too long to answer.", ex);
         }
+        catch (InvalidDataException ex)
+        {
+            throw new NoteImageException("The site sent damaged data.", ex);
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             throw new NoteImageException($"The site could not be reached ({ex.Message}).", ex);
@@ -106,13 +110,18 @@ public sealed class NoteImageFetcher(HttpClient http, string ffmpegExe, long max
 
     private NoteImageException TooLarge() => new($"The picture is too large (over {maxBytes / 1024 / 1024} MB).");
 
+    /// <summary>"BM" alone also starts ordinary text: the size of the header that follows must be a real one too.</summary>
+    private static bool IsBitmap(ReadOnlySpan<byte> b) =>
+        b.Length > 26 && b.StartsWith("BM"u8) && (BitConverter.ToInt32(b[14..18]) is 12 or 40 or 52 or 56 or 64 or 108 or 124);
+
     /// <summary>JPEG, PNG, GIF, BMP and TIFF stay as they are; anything else ffmpeg can read becomes a JPEG or PNG.</summary>
     /// <exception cref="NoteImageException">It is not a picture.</exception>
     public async Task<byte[]> NormalizeAsync(byte[] bytes, CancellationToken ct)
     {
+        if (bytes.Length > maxBytes) throw TooLarge();
         ReadOnlySpan<byte> b = bytes;
         if (b.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) || b.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47])
-            || b.StartsWith("GIF8"u8) || b.StartsWith("BM"u8) || b.StartsWith("II*\0"u8) || b.StartsWith("MM\0*"u8)) return bytes;
+            || b.StartsWith("GIF8"u8) || IsBitmap(b) || b.StartsWith("II*\0"u8) || b.StartsWith("MM\0*"u8)) return bytes;
         // Photo formats without transparency become JPEG: a PNG would be several times larger.
         var photo = b.Length > 16 && (b[..4].SequenceEqual("RIFF"u8) && b[8..16].SequenceEqual("WEBPVP8 "u8) || b[4..12].SequenceEqual("ftypavif"u8));
         string[] encoder = photo ? ["-pix_fmt", "yuvj444p", "-c:v", "mjpeg", "-q:v", "2"] : ["-c:v", "png"];

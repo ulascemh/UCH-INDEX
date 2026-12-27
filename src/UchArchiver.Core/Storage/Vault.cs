@@ -223,9 +223,10 @@ public sealed class Vault : IDisposable
                 Reencrypt(tx, newKey, "thumbs", "id", "blob_enc", "blob");
                 Reencrypt(tx, newKey, "trees", "archive_id", "blob_enc", "blob");
                 Reencrypt(tx, newKey, "vocab", "id", "blob_enc", "blob");
-                Reencrypt(tx, newKey, "notes", "archive_id", "blob_enc", "blob");
-                Reencrypt(tx, newKey, "note_images", "id", "source_enc", "source");
-                Reencrypt(tx, newKey, "note_images", "id", "blob_enc", "blob");
+                // Notes already left behind on an older key (see VaultRepository.UnreadableNote) stay as they are.
+                Reencrypt(tx, newKey, "notes", "archive_id", "blob_enc", "blob", skipUnreadable: true);
+                Reencrypt(tx, newKey, "note_images", "id", "source_enc", "source", skipUnreadable: true);
+                Reencrypt(tx, newKey, "note_images", "id", "blob_enc", "blob", skipUnreadable: true);
                 SetMeta(Connection, tx, "kdf",
                     JsonSerializer.SerializeToUtf8Bytes(new KdfRecord(Convert.ToBase64String(salt), p.MemoryKiB, p.Iterations, p.Parallelism)));
                 tx.Commit();
@@ -246,7 +247,7 @@ public sealed class Vault : IDisposable
 
     /// <summary>Re-encrypts one column of every row; <paramref name="extra"/> may also rewrite another column from the plaintext.</summary>
     private void Reencrypt(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
-        Func<byte[], (string Column, byte[] Value)>? extra = null)
+        Func<byte[], (string Column, byte[] Value)>? extra = null, bool skipUnreadable = false)
     {
         // In id-ordered batches: thumbnails can make a table far larger than memory should hold at once.
         const int batchSize = 500;
@@ -270,17 +271,19 @@ public sealed class Vault : IDisposable
             }
             if (rows.Count == 0) return;
             last = rows[^1].Id;
-            ReencryptRows(tx, newKey, table, idColumn, column, aadColumn, extra, rows);
+            ReencryptRows(tx, newKey, table, idColumn, column, aadColumn, extra, rows, skipUnreadable);
         }
     }
 
     private void ReencryptRows(SqliteTransaction tx, MasterKey newKey, string table, string idColumn, string column, string aadColumn,
-        Func<byte[], (string Column, byte[] Value)>? extra, List<(long Id, byte[] Blob)> rows)
+        Func<byte[], (string Column, byte[] Value)>? extra, List<(long Id, byte[] Blob)> rows, bool skipUnreadable)
     {
         foreach (var (id, blob) in rows)
         {
             var aad = FieldCipher.Aad(table, aadColumn, id);
-            var plain = FieldCipher.Decrypt(Key, blob, aad);
+            byte[] plain;
+            try { plain = FieldCipher.Decrypt(Key, blob, aad); }
+            catch (CryptographicException) when (skipUnreadable) { continue; }
             using var write = Connection.CreateCommand();
             write.Transaction = tx;
             var set = $"{column} = $v";

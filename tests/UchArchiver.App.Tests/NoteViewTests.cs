@@ -150,6 +150,15 @@ public class NoteViewTests
     });
 
     [Fact]
+    public void View_TallScreenshot_IsNotDecodedAtFullSize() => OnSta(() =>
+    {
+        var view = new NoteView { Note = new ArchiveNote("![](tall)", _ => Jpeg(1000, 9000)) };
+        Wait(() => view.PicturesLoaded.IsCompleted);
+        var source = (System.Windows.Media.Imaging.BitmapSource)Assert.Single(All<Image>(view.Text!.Document)).Source;
+        Assert.Equal(1400, source.PixelHeight);
+    });
+
+    [Fact]
     public void EditorWindow_PreviewsText_InsertsPictures_AndSaves() => OnSta(() =>
     {
         UchArchiver.Core.Model.NoteContent? saved = null;
@@ -158,7 +167,7 @@ public class NoteViewTests
         window.Show();
         window.Editor.Text = "# Hello\n";
         window.Editor.CaretIndex = window.Editor.Text.Length;
-        var insert = window.InsertAsync(f => f.NormalizeAsync(Jpeg(40, 30), CancellationToken.None));
+        var insert = window.InsertAllAsync([f => f.NormalizeAsync(Jpeg(40, 30), CancellationToken.None)]);
         Wait(() => insert.IsCompleted);
         Assert.Equal("# Hello\n![](picture-1)" + Environment.NewLine, window.Editor.Text);
         Wait(() => window.PreviewView.Text is { } t && All<Image>(t.Document).Any());

@@ -35,6 +35,8 @@ public partial class NoteEditorWindow : Window
     private void RestartPreview()
     {
         _previewDelay.Stop();
+        // Long notes take noticeable time to draw: wait for a longer pause in the typing.
+        _previewDelay.Interval = TimeSpan.FromMilliseconds(Editor.Text.Length > 30_000 ? 1200 : 300);
         _previewDelay.Start();
     }
 
@@ -56,7 +58,7 @@ public partial class NoteEditorWindow : Window
     {
         if (e.Command != ApplicationCommands.Paste || _vm.IsBusy || !ClipboardHasPicture()) return;
         e.Handled = true;
-        foreach (var read in ClipboardPictures()) await InsertAsync(read);
+        await InsertAllAsync(ClipboardPictures());
     }
 
     /// <summary>Text is pasted as plain text whatever else is on the clipboard.</summary>
@@ -96,7 +98,13 @@ public partial class NoteEditorWindow : Window
         return ms.ToArray();
     }
 
-    internal async Task InsertAsync(Func<NoteImageFetcher, Task<byte[]>> read)
+    internal async Task InsertAllAsync(IEnumerable<Func<NoteImageFetcher, Task<byte[]>>> reads)
+    {
+        using var adding = _vm.BeginAdding();
+        foreach (var read in reads) await InsertAsync(read);
+    }
+
+    private async Task InsertAsync(Func<NoteImageFetcher, Task<byte[]>> read)
     {
         if (await _vm.AddPictureAsync(read) is not { } markdown || _vm.IsBusy) return;
         Editor.SelectedText = markdown + Environment.NewLine;
@@ -114,7 +122,7 @@ public partial class NoteEditorWindow : Window
     {
         if (_vm.IsBusy || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
         e.Handled = true;
-        foreach (var file in files) await InsertAsync(ReadFile(file));
+        await InsertAllAsync(files.Select(ReadFile));
     }
 
     private async void OnPasteMissing(object sender, RoutedEventArgs e)

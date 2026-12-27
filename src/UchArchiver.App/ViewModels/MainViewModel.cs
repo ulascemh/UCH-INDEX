@@ -154,16 +154,18 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>An editor for the notes of an archive in the vault, or null. Call <see cref="NotesClosedAsync"/> when it closes.</summary>
-    public NoteEditorViewModel? CreateNoteEditor(ArchiveItem item)
+    public async Task<NoteEditorViewModel?> CreateNoteEditorAsync(ArchiveItem item)
     {
         if (item.Archive.Stored is not { } s) return null;
         // Notes that cannot be decrypted are replaced, not edited.
         var text = s.Note is null or Core.Storage.VaultRepository.UnreadableNote ? "" : s.Note;
+        // In the background, like the save: a running backup keeps the vault busy for a while.
+        var stored = await Task.Run(() => _session.Repo.NoteImageSources(s.Id));
         return new NoteEditorViewModel($"Notes · {ArchiveName.Base(s.Record.Number)} · {ArchiveItem.Title(s)}",
-            new Core.Model.NoteContent(text, new Dictionary<string, byte[]>()), _session.Repo.NoteImageSources(s.Id),
-            source => _session.Repo.LoadNoteImage(s.Id, source), _session.NoteImages, _dialogs, note =>
+            new Core.Model.NoteContent(text, new Dictionary<string, byte[]>()), stored,
+            source => _session.Repo.LoadNoteImage(s.Id, source), _session.NoteImages, _dialogs, async note =>
             {
-                _session.Repo.SaveNote(s.Id, note);
+                await Task.Run(() => _session.Repo.SaveNote(s.Id, note));
                 _session.Log.Info($"Notes of {ArchiveName.Base(s.Record.Number)} saved");
             });
     }
@@ -172,7 +174,7 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task NotesClosedAsync(NoteEditorViewModel editor)
     {
         if (!editor.HasSaved) return;
-        _session.Reload();
+        await Task.Run(_session.Reload);
         Refresh();
         if (!string.IsNullOrWhiteSpace(_session.Settings.BackupFolder)) await _session.BackupAsync();
     }

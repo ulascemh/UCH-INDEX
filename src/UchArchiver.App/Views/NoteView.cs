@@ -17,7 +17,7 @@ public sealed class NoteView : ContentControl
 {
     /// <summary>Pictures are decoded at most this wide; the zoom viewer shows the full resolution.</summary>
     public const int MaxDecodeWidth = 1200;
-    private const double MaxPictureHeight = 700;
+    private const int MaxPictureHeight = 700;
 
     public static readonly DependencyProperty NoteProperty = DependencyProperty.Register(nameof(Note), typeof(ArchiveNote), typeof(NoteView),
         new PropertyMetadata(null, (d, _) => ((NoteView)d).Render()));
@@ -165,12 +165,15 @@ public sealed class NoteView : ContentControl
     private static BitmapSource Decode(byte[] bytes)
     {
         using var header = new MemoryStream(bytes);
-        var width = BitmapDecoder.Create(header, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
+        var frame = BitmapDecoder.Create(header, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
         using var stream = new MemoryStream(bytes);
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
-        if (width > MaxDecodeWidth) image.DecodePixelWidth = MaxDecodeWidth;
+        // Tall page screenshots are shown at the maximum height; twice that keeps them sharp on scaled displays.
+        const int maxHeight = MaxPictureHeight * 2;
+        if ((double)frame.PixelHeight / maxHeight > Math.Max(1, (double)frame.PixelWidth / MaxDecodeWidth)) image.DecodePixelHeight = maxHeight;
+        else if (frame.PixelWidth > MaxDecodeWidth) image.DecodePixelWidth = MaxDecodeWidth;
         image.StreamSource = stream;
         image.EndInit();
         image.Freeze();

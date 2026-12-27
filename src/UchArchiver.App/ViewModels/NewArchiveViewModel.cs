@@ -86,7 +86,11 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     /// <summary>An editor for the notes of the archive being prepared. They reach the vault together with the archive.</summary>
     public NoteEditorViewModel CreateNoteEditor() =>
         new("Notes for the new archive", Note ?? new NoteContent("", new Dictionary<string, byte[]>()), [], _ => null, _session.NoteImages, _dialogs,
-            note => Note = string.IsNullOrWhiteSpace(note.Markdown) ? null : note);
+            note =>
+            {
+                Note = string.IsNullOrWhiteSpace(note.Markdown) ? null : note;
+                return Task.CompletedTask;
+            });
 
     public bool IsMedia => Type == WizardType.Media;
     public bool IsResourceLike => !IsMedia;

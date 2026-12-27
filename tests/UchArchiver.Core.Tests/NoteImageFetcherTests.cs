@@ -68,6 +68,27 @@ public sealed class NoteImageFetcherTests : IDisposable
     }
 
     [Fact]
+    public async Task Web_TextThatLooksLikeABitmap_Refused()
+    {
+        var site = new Site(_ => Ok("BMW error: access denied, please log in first"u8.ToArray()));
+        Assert.Equal("The site did not send a picture.", await ReasonAsync(Fetcher(site).FetchAsync("https://s.com/a.png", CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task Web_DamagedCompression_IsAMissingPicture()
+    {
+        var site = new Site(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new System.IO.Compression.GZipStream(new MemoryStream("not gzip at all"u8.ToArray()), System.IO.Compression.CompressionMode.Decompress)),
+        });
+        Assert.StartsWith("The site sent damaged data", await ReasonAsync(Fetcher(site).FetchAsync("https://s.com/a.png", CancellationToken.None)));
+    }
+
+    [Fact]
+    public async Task Normalize_TooLarge_Refused() =>
+        Assert.Contains("too large", await ReasonAsync(Fetcher(new Site(_ => Ok([])), 100).NormalizeAsync(Picture("a.png"), CancellationToken.None)));
+
+    [Fact]
     public async Task Web_Error_NamesTheStatus()
     {
         var site = new Site(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));

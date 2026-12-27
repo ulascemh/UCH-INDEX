@@ -172,6 +172,19 @@ public sealed class NoteTests : IDisposable
     }
 
     [Fact]
+    public void UndecryptableNote_DoesNotBlockPasswordChanges()
+    {
+        var broken = Add(1, Note("hello ![](p)", ("p", [1])));
+        var fine = Add(2, Note("kept ![](p)", ("p", [2])));
+        Exec($"UPDATE notes SET blob_enc = zeroblob(64) WHERE archive_id = {broken}; UPDATE note_images SET source_enc = zeroblob(64), blob_enc = zeroblob(64) WHERE archive_id = {broken};");
+        _vault.ChangePassword("password1", "password2", KdfParams.Fast);
+        Assert.Equal([VaultRepository.UnreadableNote, "kept ![](p)"], _repo.LoadAll().Select(a => a.Note));
+        Assert.Equal([2], _repo.LoadNoteImage(fine, "p"));
+        _repo.SaveNote(broken, Note("again"));
+        Assert.Empty(_repo.NoteImageSources(broken));
+    }
+
+    [Fact]
     public void Search_FindsNoteWords_PlainAndByField()
     {
         Add(1, Note("Requires **Unreal** 5.\n\n![x](https://s.com/pic.png)"));

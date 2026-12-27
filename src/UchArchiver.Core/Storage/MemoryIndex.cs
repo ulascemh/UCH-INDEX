@@ -175,9 +175,11 @@ public sealed class MemoryIndex
     }
 
     private static IEnumerable<string> TokensOf(StoredArchive a) =>
-        PlainTokensOf(a).Concat(FieldTokensOf(a));
+        PlainTokensOf(a).Concat(FieldTokensOf(a)).Concat(NoteTokensOf(a));
 
-    private static string? NoteWords(StoredArchive a) => a.Note is null ? null : Notes.NoteMarkdown.PlainText(a.Note);
+    /// <summary>Plain and field tokens together, so that each note is parsed only once.</summary>
+    private static IEnumerable<string> NoteTokensOf(StoredArchive a) => a.Note is null ? []
+        : Tokenize(Notes.NoteMarkdown.PlainText(a.Note)).Distinct().SelectMany(w => (string[])[w, "note" + FieldSeparator + w]);
 
     private static IEnumerable<string> FieldTokensOf(StoredArchive a)
     {
@@ -186,7 +188,7 @@ public sealed class MemoryIndex
         [
             ("name", f.Name), ("category", f.Category), ("desc", f.Description), ("studio", f.Studio), ("artist", f.Artist),
             .. f.Actors.Select(x => ("actor", (string?)x)), .. f.Tags.Select(x => ("tag", (string?)x)),
-            ("type", a.Record.Type.ToString()), ("note", NoteWords(a)),
+            ("type", a.Record.Type.ToString()),
             .. a.Files.Select(sf => ("file", (string?)sf.File.RelativePath)),
         ];
         return texts.Where(t => t.Text is not null).SelectMany(t => Tokenize(t.Text!).Select(w => t.Field + FieldSeparator + w));
@@ -197,7 +199,7 @@ public sealed class MemoryIndex
         var f = a.Record.Fields;
         IEnumerable<string?> texts =
         [
-            f.Name, f.Category, f.Description, f.Studio, f.Artist, .. f.Actors, .. f.Tags, NoteWords(a),
+            f.Name, f.Category, f.Description, f.Studio, f.Artist, .. f.Actors, .. f.Tags,
             Archive.ArchiveName.Base(a.Record.Number),
             .. a.Files.Select(sf => sf.File.RelativePath),
         ];

@@ -12,10 +12,11 @@ public sealed record MissingPicture(string Source, string Reason);
 /// <summary>Edits the notes of one archive (or of one about to be created) and collects their pictures.</summary>
 public sealed partial class NoteEditorViewModel : ObservableObject
 {
-    private readonly HashSet<string> _stored;
+    // What the vault holds now; replaced as a whole because background loads read it.
+    private volatile HashSet<string> _stored;
     private readonly Func<string, byte[]?> _loadStored;
     private readonly NoteImageFetcher _fetcher;
-    private readonly Action<NoteContent> _save;
+    private readonly Func<NoteContent, Task> _save;
     private readonly IDialogs _dialogs;
     // Read by the preview's background loads.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _pictures = new(StringComparer.Ordinal);
@@ -26,7 +27,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject
     /// <param name="stored">Pictures already in the vault; <paramref name="loadStored"/> reads them.</param>
     /// <param name="save">Stores the result; called on every save.</param>
     public NoteEditorViewModel(string title, NoteContent initial, IEnumerable<string> stored, Func<string, byte[]?> loadStored,
-        NoteImageFetcher fetcher, IDialogs dialogs, Action<NoteContent> save)
+        NoteImageFetcher fetcher, IDialogs dialogs, Func<NoteContent, Task> save)
     {
         Title = title;
         _markdown = initial.Markdown;
@@ -57,7 +58,25 @@ public sealed partial class NoteEditorViewModel : ObservableObject
 
     partial void OnMarkdownChanged(string value) => IsDirty = true;
 
-    private bool CanSave => !IsBusy;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))] private int _adding;
+
+    private bool CanSave => !IsBusy && Adding == 0;
+
+    /// <summary>Holds back saving while pictures are being pasted, dropped or chosen. Dispose when they are in the text.</summary>
+    public IDisposable BeginAdding()
+    {
+        Adding++;
+        Status = "Adding pictures…";
+        return new AddingScope(this);
+    }
+
+    private sealed class AddingScope(NoteEditorViewModel vm) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (--vm.Adding == 0 && vm.Status == "Adding pictures…") vm.Status = "";
+        }
+    }
 
     /// <summary>
     /// Fetches the pictures the text uses and that are not here yet, then saves. Pictures that cannot be fetched do
@@ -71,13 +90,27 @@ public sealed partial class NoteEditorViewModel : ObservableObject
         try
         {
             var (text, embedded) = NoteMarkdown.ExtractDataUris(Markdown, TakenNames());
-            foreach (var (name, bytes) in embedded) _pictures[name] = bytes;
+            var failed = new List<MissingPicture>();
+            foreach (var (name, bytes) in embedded)
+            {
+                try { _pictures[name] = await Task.Run(() => _fetcher.NormalizeAsync(bytes, _cts.Token)); }
+                catch (NoteImageException ex) { failed.Add(new MissingPicture(name, ex.Message)); }
+            }
             if (text != Markdown) Markdown = text;
 
             var used = await Task.Run(() => NoteMarkdown.ImageSources(text));
-            var failed = await FetchAsync(used.Where(s => !_pictures.ContainsKey(s) && !_stored.Contains(s)).ToList(), _cts.Token);
+            var known = failed.Select(f => f.Source).ToHashSet(StringComparer.Ordinal);
+            failed.AddRange(await FetchAsync(used.Where(s => !_pictures.ContainsKey(s) && !_stored.Contains(s) && !known.Contains(s)).ToList(), _cts.Token));
 
-            _save(new NoteContent(text, used.Where(_pictures.ContainsKey).ToDictionary(s => s, s => _pictures[s], StringComparer.Ordinal)));
+            // Saving deletes the pictures the text no longer uses. Keep them here in case the user puts them back.
+            foreach (var source in _stored.Except(used).Where(s => !_pictures.ContainsKey(s)).ToList())
+            {
+                try { if (await Task.Run(() => _loadStored(source)) is { } bytes) _pictures[source] = bytes; }
+                catch (System.Security.Cryptography.CryptographicException) { }
+            }
+
+            await _save(new NoteContent(text, used.Where(_pictures.ContainsKey).ToDictionary(s => s, s => _pictures[s], StringComparer.Ordinal)));
+            _stored = used.Where(s => _pictures.ContainsKey(s) || _stored.Contains(s)).ToHashSet(StringComparer.Ordinal);
             HasSaved = true;
             IsDirty = false;
             Missing.Clear();
@@ -121,6 +154,11 @@ public sealed partial class NoteEditorViewModel : ObservableObject
             {
                 return new MissingPicture(source, ex.Message);
             }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // Whatever went wrong with one picture must not cost the user the rest of the note.
+                return new MissingPicture(source, $"It could not be fetched ({ex.Message}).");
+            }
             finally
             {
                 done++;
@@ -144,6 +182,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject
     /// <summary>Supplies a picture that could not be fetched.</summary>
     public async Task ReplaceMissingAsync(MissingPicture missing, Func<NoteImageFetcher, Task<byte[]>> read)
     {
+        using var adding = BeginAdding();
         if (await ReadAsync(read) is not { } bytes) return;
         _pictures[missing.Source] = bytes;
         Missing.Remove(missing);
@@ -170,6 +209,6 @@ public sealed partial class NoteEditorViewModel : ObservableObject
             _cts?.Cancel();
             return false;
         }
-        return !IsDirty || _dialogs.Confirm("Close without saving your changes to the notes?");
+        return (!IsDirty && Adding == 0) || _dialogs.Confirm("Close without saving your changes to the notes?");
     }
 }

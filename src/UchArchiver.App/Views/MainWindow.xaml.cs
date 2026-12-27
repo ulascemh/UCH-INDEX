@@ -8,6 +8,7 @@ namespace UchArchiver.App.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private bool _openingNotes;
 
     public MainWindow(MainViewModel vm)
     {
@@ -56,7 +57,12 @@ public partial class MainWindow : Window
 
     private async void EditNotes(ArchiveItem? item)
     {
-        if (item is null || _vm.CreateNoteEditor(item) is not { } editor) return;
+        if (item is null || _openingNotes) return;
+        _openingNotes = true;
+        NoteEditorViewModel? editor;
+        try { editor = await _vm.CreateNoteEditorAsync(item); }
+        finally { _openingNotes = false; }
+        if (editor is null || !IsLoaded) return;
         new NoteEditorWindow(editor) { Owner = this }.ShowDialog();
         await _vm.NotesClosedAsync(editor);
     }

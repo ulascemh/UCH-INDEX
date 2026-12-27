@@ -478,7 +478,7 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Null(vm.Details!.Note);
         Assert.Equal((true, "Add notes…"), (vm.CanEditNotes, vm.EditNotesText));
 
-        var editor = vm.CreateNoteEditor(vm.Selected)!;
+        var editor = (await vm.CreateNoteEditorAsync(vm.Selected))!;
         editor.Markdown = "# Zanzibar\n" + await editor.AddPictureAsync(f => f.NormalizeAsync(ImageViewerTests.Jpeg(4, 4), CancellationToken.None));
         await editor.SaveCommand.ExecuteAsync(null);
         await vm.NotesClosedAsync(editor);
@@ -493,10 +493,10 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Notes_NotForArchivesOutsideTheVault()
+    public async Task Notes_NotForArchivesOutsideTheVault()
     {
         var vm = Vm();
-        Assert.Null(vm.CreateNoteEditor(vm.Roots[0].Children.Single(c => c.Archive.Number == 9)));
+        Assert.Null(await vm.CreateNoteEditorAsync(vm.Roots[0].Children.Single(c => c.Archive.Number == 9)));
     }
 
     [Fact]

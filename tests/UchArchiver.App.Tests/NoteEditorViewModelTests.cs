@@ -14,11 +14,13 @@ public class NoteEditorViewModelTests
         public List<string> Requests { get; } = [];
         public Dictionary<string, byte[]> Pictures { get; } = [];
         public TaskCompletionSource? Hold { get; set; }
+        public string? Broken { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var url = request.RequestUri!.AbsoluteUri;
             lock (Requests) Requests.Add(url);
+            if (url == Broken) throw new System.ComponentModel.Win32Exception(5);
             if (Hold is not null) await Hold.Task.WaitAsync(ct);
             return Pictures.TryGetValue(url, out var p) ? new(HttpStatusCode.OK) { Content = new ByteArrayContent(p) } : new(HttpStatusCode.NotFound);
         }
@@ -31,10 +33,10 @@ public class NoteEditorViewModelTests
     private readonly List<NoteContent> _saved = [];
 
     internal static NoteEditorViewModel Editor(FakeDialogs dialogs, Action<NoteContent> save) =>
-        new("Notes", new NoteContent("", new Dictionary<string, byte[]>()), [], _ => null, new Site().Fetcher(), dialogs, save);
+        new("Notes", new NoteContent("", new Dictionary<string, byte[]>()), [], _ => null, new Site().Fetcher(), dialogs, n => { save(n); return Task.CompletedTask; });
 
     private NoteEditorViewModel Vm(string text = "", params string[] stored) =>
-        new("Notes", new NoteContent(text, new Dictionary<string, byte[]>()), stored, s => [9], _site.Fetcher(), _dialogs, _saved.Add);
+        new("Notes", new NoteContent(text, new Dictionary<string, byte[]>()), stored, s => [9], _site.Fetcher(), _dialogs, n => { _saved.Add(n); return Task.CompletedTask; });
 
     private static readonly byte[] Jpg = ImageViewerTests.Jpeg(4, 4);
 
@@ -85,6 +87,48 @@ public class NoteEditorViewModelTests
     }
 
     [Fact]
+    public async Task EmbeddedPicture_ThatCannotBeShown_IsListedAsMissing()
+    {
+        var vm = Vm("text ![a](data:image/svg+xml;base64,PHN2Zz4=) ![b](data:image/png;base64,AQID)");
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("text ![a](picture-1) ![b](picture-2)", Assert.Single(_saved).Markdown);
+        Assert.Empty(_saved[0].Images);
+        Assert.Equal(["picture-1", "picture-2"], vm.Missing.Select(m => m.Source).Order());
+    }
+
+    [Fact]
+    public async Task StoredPicture_RemovedSavedAndPutBack_IsSavedAgain()
+    {
+        // The vault as it is: saving deletes pictures the text no longer uses.
+        var vault = new Dictionary<string, byte[]> { ["picture-1"] = Jpg };
+        var vm = new NoteEditorViewModel("Notes", new NoteContent("![](picture-1)", new Dictionary<string, byte[]>()), vault.Keys.ToList(),
+            s => vault.GetValueOrDefault(s), _site.Fetcher(), _dialogs, n =>
+            {
+                var used = NoteMarkdown.ImageSources(n.Markdown);
+                foreach (var gone in vault.Keys.Except(used).ToList()) vault.Remove(gone);
+                foreach (var (source, bytes) in n.Images) vault[source] = bytes;
+                return Task.CompletedTask;
+            });
+        vm.Markdown = "![](https://s.com/gone.png)";
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Empty(vault);
+        vm.Markdown = "![](picture-1)";
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(Jpg, vault["picture-1"]);
+    }
+
+    [Fact]
+    public async Task UnexpectedErrorForOnePicture_DoesNotStopTheSave()
+    {
+        _site.Pictures["https://s.com/ok.png"] = Jpg;
+        _site.Broken = "https://s.com/bad.png";
+        var vm = Vm("![](https://s.com/bad.png) ![](https://s.com/ok.png)");
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(["https://s.com/ok.png"], Assert.Single(_saved).Images.Keys);
+        Assert.Equal("https://s.com/bad.png", Assert.Single(vm.Missing).Source);
+    }
+
+    [Fact]
     public async Task AddPicture_NeverReusesAName()
     {
         var vm = Vm("![x](picture-1)", "picture-2");
@@ -131,5 +175,20 @@ public class NoteEditorViewModelTests
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.Equal(["disk full"], _dialogs.Errors);
         Assert.Equal((0, true, false), (completed, vm.IsDirty, vm.HasSaved));
+    }
+
+    [Fact]
+    public async Task WhilePicturesAreBeingAdded_SavingWaits_AndClosingAsks()
+    {
+        _dialogs.ConfirmAnswer = false;
+        var vm = Vm("old");
+        var adding = vm.BeginAdding();
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        Assert.False(vm.CanClose());
+        await vm.AddPictureAsync(f => f.NormalizeAsync(Jpg, CancellationToken.None));
+        adding.Dispose();
+        Assert.True(vm.SaveCommand.CanExecute(null));
+        Assert.True(vm.CanClose());
+        Assert.Equal("", vm.Status);
     }
 }
