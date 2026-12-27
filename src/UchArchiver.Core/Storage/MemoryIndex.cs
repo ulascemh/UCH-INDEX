@@ -31,7 +31,12 @@ public sealed class MemoryIndex
         private readonly List<(string Path, HashSet<string> Tokens)> _files =
             a.Files.Select(f => (f.File.RelativePath, (HashSet<string>)[.. PathTokensOf(f), .. TagTokensOf(f)])).ToList();
 
-        private static bool Has(HashSet<string> tokens, string word) => tokens.Any(t => t.StartsWith(word, StringComparison.Ordinal));
+        // A plain word must not match a field name: "art" is not the "artist" of a field token.
+        private static bool Has(HashSet<string> tokens, string word)
+        {
+            var field = word.Contains(FieldSeparator);
+            return tokens.Any(t => t.StartsWith(word, StringComparison.Ordinal) && t.Contains(FieldSeparator) == field);
+        }
 
         /// <summary>Files that meet the query, at least one word of it by their own name or tags.</summary>
         public IEnumerable<string> Files(IReadOnlyList<string> words)
@@ -257,7 +262,7 @@ public sealed class MemoryIndex
 
     // Turkish: dotted capital İ would otherwise lowercase to "i" + U+0307 and split the token, and people type
     // dotless ı for words stored with I (which lowercases to i): fold both to plain i.
-    internal static string Normalize(string s) => s.Replace('\u0130', 'i').ToLowerInvariant().Replace('\u0131', 'i');
+    public static string Normalize(string s) => s.Replace('\u0130', 'i').ToLowerInvariant().Replace('\u0131', 'i');
 
     internal static IEnumerable<string> Tokenize(string text)
     {

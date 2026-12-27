@@ -284,6 +284,7 @@ public sealed class MainViewModelTests : IDisposable
         vm.SearchText = "tag:photoset";
         var r = Assert.Single(vm.SearchResults);
         Assert.Equal(["book04.cbz"], r.MatchedFiles);
+        Assert.Equal(["book04.cbz  ·  photoset"], r.MatchedLines);
         Assert.Empty(r.Previews);
     }
 

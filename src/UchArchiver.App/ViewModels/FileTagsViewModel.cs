@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using UchArchiver.App.Services;
+using UchArchiver.Core.Storage;
 
 namespace UchArchiver.App.ViewModels;
 
@@ -69,7 +70,7 @@ public sealed partial class FileTagsViewModel : ObservableObject
     {
         var typed = value.Trim();
         Suggestions = typed.Length == 0 ? [] : _suggest(value)
-            .Concat(Files.SelectMany(f => f.Tags).Where(t => t.StartsWith(typed, StringComparison.CurrentCultureIgnoreCase)))
+            .Concat(Files.SelectMany(f => f.Tags).Where(t => MemoryIndex.Normalize(t).StartsWith(MemoryIndex.Normalize(typed), StringComparison.Ordinal)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 

@@ -39,6 +39,7 @@ public partial class NewArchiveWindow : Window
             _vm.CancelCommand.Execute(null);
             e.Cancel = true;
         }
+        else if (!_vm.CanClose()) e.Cancel = true;
         base.OnClosing(e);
     }
 }

@@ -27,6 +27,7 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private bool _created;
     private IReadOnlyList<string> _mediaFiles = [];
+    private string? _tagsFolder;
 
     public NewArchiveViewModel(AppSession session, IDialogs dialogs, IFileRecycler recycler, Func<string, long> freeSpace,
         int compressionLevel = 9)
@@ -126,6 +127,9 @@ public sealed partial class NewArchiveViewModel : ObservableObject
     {
         var folder = _dialogs.PickFolder("Choose the folder to archive");
         if (folder is null) return;
+        var sameFolder = string.Equals(folder, _tagsFolder, StringComparison.OrdinalIgnoreCase);
+        if (!sameFolder && HasFileTags && !_dialogs.Confirm("The tags given to the files of the current folder will be lost. Choose another folder?"))
+            return;
         SourceFolder = folder;
         SetMediaFiles([]);
         Stage = "Measuring folder";
@@ -141,6 +145,10 @@ public sealed partial class NewArchiveViewModel : ObservableObject
                         .Order(StringComparer.OrdinalIgnoreCase).ToList());
             });
             SetMediaFiles(media);
+            // Choosing the same folder again, for example after adding a file, keeps the tags.
+            FileTags = sameFolder ? FileTags.Where(t => media.Contains(t.Key)).ToDictionary()
+                : new Dictionary<string, IReadOnlyList<string>>();
+            _tagsFolder = folder;
             SourceBytes = bytes;
             DetectedMedia = kind;
             MediaSubtype = kind switch { MediaKind.Video => ArchiveType.Video, MediaKind.Manga => ArchiveType.Manga, _ => null };
@@ -162,11 +170,14 @@ public sealed partial class NewArchiveViewModel : ObservableObject
         RebuildTargets();
     }
 
-    /// <summary>Another folder: tags given to the files of the previous one are dropped.</summary>
+    private bool HasFileTags => FileTags.Any(t => t.Value.Count > 0);
+
+    /// <summary>Asks before file tags are lost with the window; false keeps it open.</summary>
+    public bool CanClose() => _created || !HasFileTags || _dialogs.Confirm("Close without creating the archive? The file tags will be lost.");
+
     private void SetMediaFiles(IReadOnlyList<string> files)
     {
         _mediaFiles = files;
-        FileTags = new Dictionary<string, IReadOnlyList<string>>();
         OnPropertyChanged(nameof(CanTagFiles));
         OnPropertyChanged(nameof(FileTagsSummary));
     }

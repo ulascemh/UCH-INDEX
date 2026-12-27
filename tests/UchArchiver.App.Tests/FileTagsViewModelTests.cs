@@ -78,6 +78,14 @@ public sealed class FileTagsViewModelTests
     }
 
     [Fact]
+    public void Suggestions_UnsavedTag_TurkishLetters()
+    {
+        var vm = Vm(("a.cbz", ["Idol", "\u0130zmir"]));
+        vm.Input = "i";
+        Assert.Equal(["Idol", "\u0130zmir"], vm.Suggestions);
+    }
+
+    [Fact]
     public async Task Close_AsksOnlyWithUnsavedChanges()
     {
         var vm = Three();

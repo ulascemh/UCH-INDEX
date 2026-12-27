@@ -102,6 +102,15 @@ public sealed class FileTagsTests : IDisposable
         Assert.Equal(files.Split('|', StringSplitOptions.RemoveEmptyEntries), index.FilesFor(hit, query));
     }
 
+    [Fact]
+    public void Search_PlainWordStartingAFieldName_IsOnlyAboutTheText()
+    {
+        Add(1, Artist, F("A.cbz", "artbook", "film"), F("B.cbz", "manga"));
+        var index = Index();
+        Assert.Empty(index.Search("art manga")); // not the field "artist"
+        Assert.Equal(["A.cbz"], index.FilesFor(Assert.Single(index.Search("fil")), "fil")); // not the field "file"
+    }
+
     [Theory]
     [InlineData("tag:manga tag:photoset")]
     [InlineData("manga photoset")]

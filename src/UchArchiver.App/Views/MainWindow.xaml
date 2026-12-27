@@ -68,12 +68,12 @@
                         <DataTemplate>
                             <StackPanel Margin="0,0,0,16">
                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Info}" Opacity="0.75" Margin="0,2,0,6" />
-                                <Button Style="{StaticResource PictureButton}" Click="OnPictureClick">
+                                <TextBlock Text="{Binding Info}" Opacity="0.75" Margin="0,2,0,0" />
+                                <TextBlock Style="{StaticResource FileTags}" />
+                                <Button Style="{StaticResource PictureButton}" Click="OnPictureClick" Margin="0,6,0,0">
                                     <Image Source="{Binding Thumbnail, Converter={StaticResource BytesToImage}}" MaxWidth="640"
                                            HorizontalAlignment="Left" Stretch="Uniform" />
                                 </Button>
-                                <TextBlock Style="{StaticResource FileTags}" />
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -234,7 +234,7 @@
                                         </Border.ContextMenu>
                                         <StackPanel>
                                             <ContentControl Content="{Binding Details}" ContentTemplate="{StaticResource DetailsTemplate}" />
-                                            <ItemsControl ItemsSource="{Binding MatchedFiles}" Margin="0,-10,0,0">
+                                            <ItemsControl ItemsSource="{Binding MatchedLines}" Margin="0,-10,0,0">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <TextBlock FontFamily="Consolas" Opacity="0.85">

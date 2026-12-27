@@ -76,7 +76,7 @@ public sealed class NewArchiveViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task FileTags_ReachTheArchive_AndAreDroppedWithAnotherFolder()
+    public async Task FileTags_ReachTheArchive_AndSurviveChoosingTheSameFolderAgain()
     {
         _src.File("one.cbz", "1");
         _src.File(Path.Combine("sub", "two.cbz"), "2");
@@ -98,16 +98,45 @@ public sealed class NewArchiveViewModelTests : IDisposable
         await TagSecond();
         Assert.Equal("1 of 2 file(s) have their own tags", vm.FileTagsSummary);
         Assert.Equal("photoset", vm.CreateFileTagsEditor().Files[1].TagsText);
+        _src.File("three.cbz", "3");
         await vm.PickFolderCommand.ExecuteAsync(null);
-        Assert.Equal("0 of 2 file(s) have their own tags", vm.FileTagsSummary);
-
-        await TagSecond();
+        Assert.Equal("1 of 3 file(s) have their own tags", vm.FileTagsSummary);
+        Assert.Empty(_dialogs.Confirms);
         await vm.CreateCommand.ExecuteAsync(null);
         Assert.Empty(_dialogs.Errors);
         var tags = Assert.Single(_session.Archives).Files.ToDictionary(f => f.File.RelativePath, f => f.File.Tags);
         Assert.Equal(["photoset"], tags["sub/two.cbz"]);
         Assert.Empty(tags["one.cbz"]);
         Assert.Equal(["photoset"], _session.Index.Suggest(VocabKinds.Tag, "pho"));
+    }
+
+    [Fact]
+    public async Task FileTags_AnotherFolder_OrClosing_AsksFirst()
+    {
+        using var other = new TempDir();
+        other.File("x.cbz", "x");
+        _src.File("one.cbz", "1");
+        var vm = Vm();
+        vm.Type = WizardType.Media;
+        _dialogs.FolderToPick = _src.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.True(vm.CanClose());
+        var editor = vm.CreateFileTagsEditor();
+        editor.Input = "manga";
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        _dialogs.ConfirmAnswer = false;
+        _dialogs.FolderToPick = other.Path;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.Equal(_src.Path, vm.SourceFolder);
+        Assert.Equal("1 of 1 file(s) have their own tags", vm.FileTagsSummary);
+        Assert.False(vm.CanClose());
+
+        _dialogs.ConfirmAnswer = true;
+        await vm.PickFolderCommand.ExecuteAsync(null);
+        Assert.Equal(other.Path, vm.SourceFolder);
+        Assert.Equal("0 of 1 file(s) have their own tags", vm.FileTagsSummary);
+        Assert.Equal(3, _dialogs.Confirms.Count);
     }
 
     [Fact]

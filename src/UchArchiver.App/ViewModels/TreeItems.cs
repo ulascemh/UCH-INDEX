@@ -101,6 +101,11 @@ public sealed record SearchResult(ArchiveItem Item, ArchiveDetails Details, IRea
     /// <summary>Most pictures and names listed when the search is about single files (by their tags).</summary>
     public const int MaxMatches = 20;
 
+    /// <summary>The matched files as listed: with their tags, unless those are shown under a picture.</summary>
+    public IReadOnlyList<string> MatchedLines => MatchedFiles.Select(path =>
+        Previews.All(p => p.Name != path) && Item.Archive.Stored?.Files.FirstOrDefault(f => f.File.RelativePath == path) is { File.Tags.Count: > 0 } file
+            ? $"{path}  ·  {string.Join(", ", file.File.Tags)}" : path).ToList();
+
     /// <summary>"…and 12 more files", or null when all matching files are listed.</summary>
     public string? MoreText { get; init; }
 
