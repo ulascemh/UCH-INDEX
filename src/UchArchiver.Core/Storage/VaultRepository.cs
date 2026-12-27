@@ -33,6 +33,8 @@ public sealed partial class VaultRepository(Vault vault)
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(password);
 
+        ThrowIfNumberTaken(rec.Number, exceptId: null);
+
         var existingVocab = LoadVocabCore()
             .Select(v => VocabKey(v.Kind, v.Value))
             .ToHashSet();
@@ -232,15 +234,19 @@ public sealed partial class VaultRepository(Vault vault)
         }
     }
 
+    private void ThrowIfNumberTaken(int number, long? exceptId)
+    {
+        if (LoadRecordsCore().Any(r => r.Id != exceptId && r.Record.Number == number))
+            throw new InvalidOperationException($"Archive number {number:D5} is already used in the vault.");
+    }
+
     /// <summary>Records another number for an archive.</summary>
     /// <exception cref="InvalidOperationException">Another archive in the vault has this number.</exception>
     public void SetArchiveNumber(long archiveId, int number)
     {
         lock (vault.Gate)
         {
-            var records = LoadRecordsCore();
-            if (records.Any(r => r.Id != archiveId && r.Record.Number == number))
-                throw new InvalidOperationException($"Archive number {number:D5} is already used in the vault.");
+            ThrowIfNumberTaken(number, archiveId);
             var record = LoadRecordCore(archiveId) with { Number = number };
             using var tx = Conn.BeginTransaction();
             Execute(tx, "UPDATE archives SET payload_enc = $p WHERE id = $id;", ("$id", archiveId),

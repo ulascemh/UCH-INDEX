@@ -15,12 +15,13 @@ public sealed class ArchiveNumbersTests : IDisposable
     private readonly Vault _vault;
     private readonly VaultRepository _repo;
     private readonly ArchiveNumbers _numbers;
+    private string _opensWith = "pw-Forest Pack";
 
     public ArchiveNumbersTests()
     {
         _vault = Vault.Create(Path.Combine(_vaultDir.Path, "vault.db"), "pw", KdfParams.Fast);
         _repo = new VaultRepository(_vault);
-        _numbers = new ArchiveNumbers(_repo, new ConsoleLog());
+        _numbers = new ArchiveNumbers(_repo, new ConsoleLog(), (_, password) => password == _opensWith);
     }
 
     public void Dispose()
@@ -123,6 +124,33 @@ public sealed class ArchiveNumbersTests : IDisposable
         var stored = Assert.Single(_repo.LoadAll());
         Assert.Equal((id, 100, "Forest Pack"), (stored.Id, stored.Record.Number, stored.Record.Fields.Name));
         Assert.Equal("pw-Forest Pack", _repo.GetPassword(id));
+    }
+
+    [Fact]
+    public void Change_FilesOfAnotherArchiveWithTheSameNumber_Refuses()
+    {
+        var id = Add(5, _e.Path);
+        _f.File("00005.001", "an old archive that is not in the vault");
+        _opensWith = "something else";
+        Assert.Contains("Nothing was renamed", Assert.Throws<InvalidOperationException>(() => _numbers.Change(id, 1, Roots)).Message);
+        Assert.Equal(["00005.001"], Names(_f));
+        Assert.Equal(5, Assert.Single(_repo.LoadAll()).Record.Number);
+    }
+
+    [Fact]
+    public void Remove_LocationSpelledDifferently_StillSeenAsNotConnected()
+    {
+        var id = Add(1, _offline);
+        Assert.Throws<InvalidOperationException>(() => _numbers.Remove(id, [_offline.ToUpperInvariant() + Path.DirectorySeparatorChar]));
+        Assert.Single(_repo.LoadAll());
+    }
+
+    [Fact]
+    public void AddArchive_NumberTakenInVault_Throws()
+    {
+        Add(5, _e.Path);
+        Assert.Throws<InvalidOperationException>(() => Add(5, _f.Path));
+        Assert.Single(_repo.LoadAll());
     }
 
     [Fact]

@@ -37,6 +37,8 @@ public sealed class ArchiveJobTests : IDisposable
         new(_src.Path, _target.Path, ArchiveType.Other, new ArchiveFields { Name = "Family photos", Tags = ["family"] },
             exclude, volumeBytes, CompressionLevel: 1);
 
+    private bool Opens(string path, string password) => _zip.OpensAsync(path, password, CancellationToken.None).GetAwaiter().GetResult();
+
     private string[] TargetFiles() => Directory.GetFiles(_target.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
 
     [Fact]
@@ -244,7 +246,7 @@ public sealed class ArchiveJobTests : IDisposable
         File.Delete(second.VolumePaths[0]);
         // Deleted in File Explorer, but still in the vault: not free yet.
         Assert.Equal(4, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
-        new ArchiveNumbers(_repo, _log).Remove(second.ArchiveId, [_target.Path]);
+        new ArchiveNumbers(_repo, _log, Opens).Remove(second.ArchiveId, [_target.Path]);
         Assert.Equal(2, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
         Assert.Equal(5, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
     }
@@ -258,6 +260,21 @@ public sealed class ArchiveJobTests : IDisposable
         var offline = Path.Combine(Path.GetTempPath(), "uch-offline-" + Guid.NewGuid());
         Assert.Equal(9, (await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None)).Number);
         Assert.Equal(10, (await Job().RunAsync(Req() with { KnownRoots = [offline] }, null, CancellationToken.None)).Number);
+        Assert.Equal(1, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
+    }
+
+    [Fact]
+    public async Task ChangeNumber_SplitArchive_StillOpensWithItsPassword()
+    {
+        _src.File("big.bin", TempDir.Random(2_500_000));
+        var result = await Job().RunAsync(Req(volumeBytes: 1024 * 1024), null, CancellationToken.None);
+        Assert.False(Opens(result.VolumePaths[0], "wrong"));
+        File.Move(result.VolumePaths[1], result.VolumePaths[1] + "x");
+        Assert.False(Opens(result.VolumePaths[0], result.Password));
+        File.Move(result.VolumePaths[1] + "x", result.VolumePaths[1]);
+        new ArchiveNumbers(_repo, _log, Opens).Change(result.ArchiveId, 42, [_target.Path]);
+        Assert.Equal(["00042.001", "00042.002", "00042.003"], TargetFiles());
+        Assert.True(await _zip.VerifyAsync(Path.Combine(_target.Path, "00042.001"), _repo.GetPassword(result.ArchiveId), CancellationToken.None));
         Assert.Equal(1, (await Job().RunAsync(Req(), null, CancellationToken.None)).Number);
     }
 

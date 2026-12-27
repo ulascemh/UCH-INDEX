@@ -32,7 +32,7 @@ public sealed class NumberUsage
         var found = new List<(int Number, string Path)>();
         foreach (var (root, required) in roots.Select(r => (r, true)).Concat(recorded.Select(r => (r.Root, false))))
         {
-            if (!seen.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)))) continue;
+            if (!seen.Add(Normalize(root))) continue;
             try
             {
                 foreach (var path in Directory.EnumerateFiles(root))
@@ -53,6 +53,11 @@ public sealed class NumberUsage
         foreach (var r in recorded) usage._records.TryAdd(r.Number, r);
         return usage;
     }
+
+    public bool IsUnavailable(string root) =>
+        Unavailable.Any(u => string.Equals(Normalize(u), Normalize(root), StringComparison.OrdinalIgnoreCase));
+
+    private static string Normalize(string root) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
     public bool IsUsed(int number) => _files.ContainsKey(number) || _records.ContainsKey(number);
 

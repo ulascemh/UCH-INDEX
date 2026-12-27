@@ -213,7 +213,7 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
     /// </summary>
     private int NextNumber(ArchiveRequest req)
     {
-        var usage = new ArchiveNumbers(repo, log).Usage([req.TargetRoot, .. req.KnownRoots ?? []]);
+        var usage = NumberUsage.Scan([req.TargetRoot, .. req.KnownRoots ?? []], repo.LoadRecords().Select(r => r.Record));
         if (usage.HighestOnDisk > 0) vault.EnsureNextArchiveNumberAtLeast(usage.HighestOnDisk + 1);
         if (usage.Unavailable.Count == 0) return usage.LowestFree();
 

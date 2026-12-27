@@ -1,4 +1,5 @@
 using UchArchiver.App.Services;
+using UchArchiver.App.ViewModels;
 using UchArchiver.Core.Archive;
 using UchArchiver.Core.Model;
 
@@ -14,7 +15,12 @@ internal sealed class FakeDialogs : IDialogs
     public string? PickFolder(string title) => FolderToPick;
     public void ShowPassword(int number, string password) => Passwords.Add((number, password));
     public void Error(string message) => Errors.Add(message);
-    public bool Confirm(string message) => ConfirmAnswer;
+    public List<string> Confirms { get; } = [];
+    public bool Confirm(string message) { Confirms.Add(message); return ConfirmAnswer; }
+
+    /// <summary>What the user does in the number dialog; default cancels.</summary>
+    public Func<ChangeNumberViewModel, int?> OnAskNumber { get; set; } = _ => null;
+    public int? AskNumber(ChangeNumberViewModel vm) => OnAskNumber(vm);
 
     /// <summary>Answers the duplicates dialog; default excludes every duplicate without recycling.</summary>
     public Func<IReadOnlyList<DuplicateFile>, DuplicateDecision?> OnDuplicates { get; set; } =

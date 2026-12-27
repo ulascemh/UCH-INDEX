@@ -80,6 +80,9 @@ public sealed class WpfDialogs(Func<Window?> owner, SecretClipboard clipboard) :
     public bool Confirm(string message) =>
         MessageBox.Show(owner()!, message, "UCH Archiver", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
+    public int? AskNumber(ChangeNumberViewModel vm) =>
+        new ChangeNumberWindow(vm) { Owner = owner() }.ShowDialog() == true ? vm.Number : null;
+
     public DuplicateDecision? ResolveDuplicates(IReadOnlyList<DuplicateFile> duplicates)
     {
         var vm = new DuplicatesViewModel(duplicates);

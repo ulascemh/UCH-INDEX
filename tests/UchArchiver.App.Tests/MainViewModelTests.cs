@@ -45,7 +45,7 @@ public sealed class MainViewModelTests : IDisposable
                 new ArchiveFields { Name = name, Category = category, Description = "desc " + name }),
             [new HashedFile(file, 2048, new byte[32])], "pw-" + number);
 
-    private MainViewModel Vm() => new(_session, _dialogs, new SecretClipboard(_clipboard), _launcher, new ConsoleViewModel(_log, a => a()));
+    private MainViewModel Vm() => new(_session, _dialogs, new SecretClipboard(_clipboard), _launcher, new ConsoleViewModel(_log, a => a())) { ArchiveOpens = (_, _) => true };
 
     [Fact]
     public void Refresh_BuildsRootsFromLocator()
@@ -251,6 +251,106 @@ public sealed class MainViewModelTests : IDisposable
         _ = Vm();
         // Root holds 00001.001 and 00009.001: with a location unplugged, numbering continues after them.
         Assert.Equal(10, _session.Vault.NextArchiveNumber());
+    }
+
+    [Fact]
+    public void Menu_RemoveOnlyWhenMissingOnAConnectedLocation_ChangeNumberOnlyWhenFound()
+    {
+        AddArchive(3, _root.Path, "Deleted", null, "a.txt");
+        _session.Reload();
+        var vm = Vm();
+        var items = vm.Roots.SelectMany(r => r.Children).ToDictionary(c => c.Archive.Number);
+        Assert.Equal((false, true), (items[1].CanRemoveFromVault, items[1].CanChangeNumber));
+        Assert.Equal((false, false), (items[2].CanRemoveFromVault, items[2].CanChangeNumber)); // unplugged
+        Assert.Equal((true, false), (items[3].CanRemoveFromVault, items[3].CanChangeNumber));
+        Assert.Equal((false, false), (items[9].CanRemoveFromVault, items[9].CanChangeNumber)); // not in vault
+    }
+
+    [Fact]
+    public async Task RemoveFromVault_AsksNamesUnpluggedLocations_ThenRemoves()
+    {
+        AddArchive(3, _root.Path, "Deleted", null, "a.txt");
+        _session.Reload();
+        var vm = Vm();
+        var item = vm.Roots[0].Children.Single(c => c.Archive.Number == 3);
+        vm.Selected = item;
+
+        _dialogs.ConfirmAnswer = false;
+        await vm.RemoveFromVaultAsync(item);
+        Assert.Contains("Deleted", _dialogs.Confirms.Single());
+        Assert.Contains(_missingRoot, _dialogs.Confirms.Single());
+        Assert.Equal(3, _session.Archives.Count);
+
+        _dialogs.ConfirmAnswer = true;
+        await vm.RemoveFromVaultAsync(item);
+        Assert.Equal([1, 2], _session.Archives.Select(a => a.Record.Number));
+        Assert.DoesNotContain(vm.Roots[0].Children, c => c.Archive.Number == 3);
+        Assert.Null(vm.Selected);
+        Assert.Empty(_dialogs.Errors);
+        Assert.False(vm.IsChangingArchive);
+    }
+
+    [Fact]
+    public async Task RemoveFromVault_FilesCameBack_ShowsError_KeepsEntry()
+    {
+        AddArchive(3, _root.Path, "Deleted", null, "a.txt");
+        _session.Reload();
+        var vm = Vm();
+        var item = vm.Roots[0].Children.Single(c => c.Archive.Number == 3);
+        _root.File("00003.001", "restored");
+        await vm.RemoveFromVaultAsync(item);
+        Assert.Single(_dialogs.Errors);
+        Assert.Equal(3, _session.Archives.Count);
+        Assert.True(vm.Roots[0].Children.Single(c => c.Archive.Number == 3).IsOk);
+    }
+
+    [Fact]
+    public async Task ChangeNumber_SuggestsLowestFree_RenamesAndSelects()
+    {
+        _session.SaveSettings(new VaultSettings { Roots = [_root.Path] });
+        var vm = Vm();
+        _dialogs.OnAskNumber = d =>
+        {
+            Assert.Equal("00003", d.Text); // 2 is in the vault, 1 and 9 are on disk
+            Assert.True(d.CanSave);
+            d.Text = "2";
+            Assert.False(d.CanSave);
+            Assert.Contains("Family 2019", d.Problem);
+            d.Text = "4";
+            return d.Number;
+        };
+        await vm.ChangeNumberAsync(Ok(vm));
+        Assert.Empty(_dialogs.Errors);
+        Assert.True(File.Exists(Path.Combine(_root.Path, "00004.001")));
+        Assert.False(File.Exists(Path.Combine(_root.Path, "00001.001")));
+        Assert.Equal("00004 · Resource · Forest Pack", vm.Selected!.Header);
+        Assert.False(vm.IsChangingArchive);
+    }
+
+    [Fact]
+    public async Task ChangeNumber_LocationNotConnected_ErrorBeforeAsking()
+    {
+        var vm = Vm();
+        _dialogs.OnAskNumber = _ => throw new InvalidOperationException("must not ask");
+        await vm.ChangeNumberAsync(Ok(vm));
+        Assert.Contains(_missingRoot, Assert.Single(_dialogs.Errors));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("abc", false)]
+    [InlineData("-3", false)]
+    [InlineData("0", false)]
+    [InlineData("100000", false)]
+    [InlineData("99999999999", false)]
+    [InlineData("5", false)] // its own number
+    [InlineData(" 00100 ", true)]
+    public void ChangeNumberDialog_Input(string text, bool ok)
+    {
+        var usage = NumberUsage.Scan([], []);
+        var d = new ChangeNumberViewModel(5, "Forest Pack", usage) { Text = text };
+        Assert.Equal(ok, d.CanSave);
+        Assert.Equal(ok ? 100 : null, d.Number);
     }
 
     private void AddVideoArchive(int number)

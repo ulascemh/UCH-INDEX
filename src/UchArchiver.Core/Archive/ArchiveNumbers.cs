@@ -4,7 +4,8 @@ using UchArchiver.Core.Storage;
 namespace UchArchiver.Core.Archive;
 
 /// <summary>Removes deleted archives from the vault and gives archives another number.</summary>
-public sealed class ArchiveNumbers(VaultRepository repo, ConsoleLog log)
+/// <param name="opens">Whether an archive (path of its first part) opens with a password.</param>
+public sealed class ArchiveNumbers(VaultRepository repo, ConsoleLog log, Func<string, string, bool> opens)
 {
     public NumberUsage Usage(IReadOnlyList<string> roots) => NumberUsage.Scan(roots, repo.LoadRecords().Select(r => r.Record));
 
@@ -17,7 +18,7 @@ public sealed class ArchiveNumbers(VaultRepository repo, ConsoleLog log)
         var record = repo.LoadRecord(archiveId);
         var name = ArchiveName.Base(record.Number);
         var usage = Usage([.. roots, record.Root]);
-        if (usage.Unavailable.Contains(record.Root))
+        if (usage.IsUnavailable(record.Root))
             throw new InvalidOperationException($"{record.Root} is not connected, so archive {name} may still be there.");
         if (usage.FilesOf(record.Number) is [var part, ..])
             throw new InvalidOperationException($"Archive {name} still has files: {part}. Delete them first.");
@@ -43,6 +44,11 @@ public sealed class ArchiveNumbers(VaultRepository repo, ConsoleLog log)
         var first = ArchiveName.FirstVolume(record.Number);
         var root = new[] { record.Root }.Concat(roots).FirstOrDefault(r => File.Exists(Path.Combine(r, first)))
             ?? throw new InvalidOperationException($"The files of archive {ArchiveName.Base(record.Number)} were not found.");
+
+        // Another archive can have the same number (one that is not in the vault): only rename the one this entry is for.
+        if (!opens(Path.Combine(root, first), repo.GetPassword(archiveId)))
+            throw new InvalidOperationException($"{Path.Combine(root, first)} does not open with this archive's password. "
+                + "It is a different archive, or a part of it is missing or damaged. Nothing was renamed.");
 
         // The first part last: until then the archive is still found under its old number.
         var renames = ArchiveName.ExistingVolumes(root, record.Number).OrderDescending(StringComparer.Ordinal)

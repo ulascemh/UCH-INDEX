@@ -179,6 +179,73 @@ public sealed partial class MainViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(_session.Settings.BackupFolder)) await _session.BackupAsync();
     }
 
+    /// <summary>True while an archive is being removed or renamed; the app must not close then.</summary>
+    [ObservableProperty] private bool _isChangingArchive;
+
+    /// <summary>Whether an archive opens with a password (replaceable in tests).</summary>
+    public Func<string, string, bool> ArchiveOpens { get; set; } = (path, password) =>
+        new SevenZip(ToolPaths.SevenZipExe()).OpensAsync(path, password, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>After a confirmation, forgets an archive whose files were deleted; its number becomes free.</summary>
+    public Task RemoveFromVaultAsync(ArchiveItem item)
+    {
+        if (!item.CanRemoveFromVault || item.Archive.Stored is not { } s) return Task.CompletedTask;
+        return ChangeArchiveAsync(s.Id, async (numbers, roots) =>
+        {
+            var usage = await Task.Run(() => numbers.Usage(roots));
+            var notChecked = usage.Unavailable.Count == 0 ? ""
+                : $"\n\nNot connected, so not checked: {string.Join(", ", usage.Unavailable)}. If you moved the archive there, choose No.";
+            if (!_dialogs.Confirm($"Remove {ArchiveName.Base(s.Record.Number)} · {ArchiveItem.Title(s)} from the vault?\n\n"
+                    + "Its password, details, pictures and notes are deleted and cannot be brought back. "
+                    + "If you still have its files somewhere, they cannot be opened without the password." + notChecked))
+                return false;
+            await Task.Run(() => numbers.Remove(s.Id, roots));
+            return true;
+        });
+    }
+
+    /// <summary>Asks for a free number and renames the archive's files to it.</summary>
+    public Task ChangeNumberAsync(ArchiveItem item)
+    {
+        if (!item.CanChangeNumber || item.Archive.Stored is not { } s) return Task.CompletedTask;
+        return ChangeArchiveAsync(s.Id, async (numbers, roots) =>
+        {
+            var usage = await Task.Run(() => numbers.Usage(roots));
+            if (usage.Unavailable.Count > 0)
+                throw new InvalidOperationException("To change a number, all archive locations must be connected, because the number may "
+                    + $"already be used there. Not connected: {string.Join(", ", usage.Unavailable)}");
+            if (_dialogs.AskNumber(new ChangeNumberViewModel(s.Record.Number, ArchiveItem.Title(s), usage)) is not { } number) return false;
+            await Task.Run(() => numbers.Change(s.Id, number, roots));
+            return true;
+        });
+    }
+
+    /// <summary>Runs a change (false: cancelled), then shows and backs up the result. Also refreshes after a failure: the tree was out of date.</summary>
+    private async Task ChangeArchiveAsync(long id, Func<ArchiveNumbers, IReadOnlyList<string>, Task<bool>> change)
+    {
+        if (IsChangingArchive) return;
+        IsChangingArchive = true;
+        var changed = false;
+        try
+        {
+            changed = await change(new ArchiveNumbers(_session.Repo, _session.Log, ArchiveOpens), _session.Settings.Roots);
+            if (!changed) return;
+            await Task.Run(_session.Reload);
+        }
+        catch (Exception ex)
+        {
+            _session.Log.Error(ex.Message);
+            _dialogs.Error(ex.Message);
+        }
+        finally
+        {
+            IsChangingArchive = false;
+        }
+        Refresh();
+        Selected = Roots.SelectMany(r => r.Children).FirstOrDefault(c => c.Archive.Stored?.Id == id);
+        if (changed && !string.IsNullOrWhiteSpace(_session.Settings.BackupFolder)) await _session.BackupAsync();
+    }
+
     /// <summary>A viewer opened at this file's picture, over all pictures of its archive; null when it has none.</summary>
     public ImageViewerViewModel? CreateViewer(MediaFileItem item)
     {

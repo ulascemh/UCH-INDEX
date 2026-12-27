@@ -1,3 +1,4 @@
+using UchArchiver.App.ViewModels;
 using UchArchiver.Core.Archive;
 using UchArchiver.Core.Model;
 
@@ -29,6 +30,9 @@ public interface IDialogs
     void Error(string message);
 
     bool Confirm(string message);
+
+    /// <summary>Asks for an archive's new number. Returns null if the user cancels.</summary>
+    int? AskNumber(ChangeNumberViewModel vm);
 
     /// <summary>Asks which already-archived files to leave out. Returns null if the user cancels.</summary>
     DuplicateDecision? ResolveDuplicates(IReadOnlyList<DuplicateFile> duplicates);

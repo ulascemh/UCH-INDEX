@@ -55,6 +55,16 @@ public sealed partial class SevenZip(string exePath, string? listFileDir = null)
         return lines.Contains("Type = 7z") && lines.Contains("Everything is Ok");
     }
 
+    /// <summary>
+    /// Whether the archive opens with this password. Reads only its (encrypted) list of files, so it is quick for any
+    /// size; a missing part also makes it fail. See <see cref="VerifyAsync"/> for the type check.
+    /// </summary>
+    public async Task<bool> OpensAsync(string firstVolumePath, string password, CancellationToken ct)
+    {
+        var (exit, stdout, _) = await RunAsync(["l", $"-p{password}", "-sccUTF-8", "-y", firstVolumePath], null, null, ct);
+        return exit == 0 && stdout.Split('\n').Any(l => l.Trim() == "Type = 7z");
+    }
+
     private async Task<(int Exit, string Stdout, string Stderr)> RunAsync(
         IEnumerable<string> args, string? workingDir, IProgress<int>? percent, CancellationToken ct)
     {

@@ -129,6 +129,9 @@
                                     <Separator />
                                     <MenuItem Header="Edit notes…" Click="OnEditNotes" IsEnabled="{Binding CanEditNotes}" />
                                     <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding CanCopyPassword}" />
+                                    <Separator />
+                                    <MenuItem Header="Change number…" Click="OnChangeNumber" IsEnabled="{Binding CanChangeNumber}" />
+                                    <MenuItem Header="Remove from vault…" Click="OnRemoveFromVault" IsEnabled="{Binding CanRemoveFromVault}" />
                                 </ContextMenu>
                             </TextBlock.ContextMenu>
                         </TextBlock>
@@ -206,6 +209,9 @@
                                                 <MenuItem Header="Open in 7-Zip" Click="OnOpen" IsEnabled="{Binding Item.IsOk}" />
                                                 <Separator />
                                                 <MenuItem Header="Copy password" Click="OnCopyPassword" IsEnabled="{Binding Item.CanCopyPassword}" />
+                                                <Separator />
+                                                <MenuItem Header="Change number…" Click="OnChangeNumber" IsEnabled="{Binding Item.CanChangeNumber}" />
+                                                <MenuItem Header="Remove from vault…" Click="OnRemoveFromVault" IsEnabled="{Binding Item.CanRemoveFromVault}" />
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <StackPanel>

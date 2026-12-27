@@ -8,10 +8,11 @@ public sealed class RootItem(RootNode node)
     public RootNode Node { get; } = node;
     public string Header { get; } = node.Available ? node.Root : node.Root + " (not connected)";
     public bool Available => Node.Available;
-    public IReadOnlyList<ArchiveItem> Children { get; } = node.Archives.Select(a => new ArchiveItem(a)).ToList();
+    public IReadOnlyList<ArchiveItem> Children { get; } = node.Archives.Select(a => new ArchiveItem(a, node.Available)).ToList();
 }
 
-public sealed class ArchiveItem(LocatedArchive archive)
+/// <param name="rootAvailable">Whether the location the archive is listed under is connected.</param>
+public sealed class ArchiveItem(LocatedArchive archive, bool rootAvailable = true)
 {
     public LocatedArchive Archive { get; } = archive;
     public string Header { get; } = BuildHeader(archive);
@@ -22,6 +23,11 @@ public sealed class ArchiveItem(LocatedArchive archive)
 
     /// <summary>Notes live in the vault, so they can be edited even when the archive's drive is offline.</summary>
     public bool CanEditNotes => Archive.Stored is not null;
+
+    /// <summary>Only for deleted archives: on a location that is not connected the files may still be there.</summary>
+    public bool CanRemoveFromVault { get; } = rootAvailable && archive is { Stored: not null, State: ArchiveState.Missing };
+
+    public bool CanChangeNumber => IsOk && Archive.Stored is not null;
 
     public static string Title(StoredArchive s) =>
         s.Record.Fields.Name ?? s.Files.FirstOrDefault()?.File.RelativePath ?? "(untitled)";
