@@ -9,6 +9,7 @@ namespace UchArchiver.Core.Storage;
 public sealed class MemoryIndex
 {
     private readonly Dictionary<long, StoredArchive> _archives = [];
+    private readonly Dictionary<long, TaggedArchive> _tagged = [];
     private readonly Dictionary<string, HashSet<long>> _postings = new(StringComparer.Ordinal);
     // Plain tokens and field tokens ("field\u0001word") are kept in separate sorted lists, so a plain prefix
     // such as "cat" never matches the field name "category". Both lists are rebuilt lazily after additions
@@ -18,6 +19,31 @@ public sealed class MemoryIndex
     private bool _sortedDirty;
     private readonly Dictionary<string, List<string>> _vocab = new(StringComparer.Ordinal);
     private readonly HashSet<string> _vocabKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// An archive in which files have tags of their own. A query then has to be met by one file together with what is
+    /// said about the whole archive: two tags on two different files are not a match.
+    /// </summary>
+    private sealed class TaggedArchive(StoredArchive a)
+    {
+        private readonly HashSet<string> _own = [.. ArchiveTokensOf(a)];
+        private readonly HashSet<string> _paths = [.. a.Files.SelectMany(PathTokensOf)];
+        private readonly List<(string Path, HashSet<string> Tokens)> _files =
+            a.Files.Select(f => (f.File.RelativePath, (HashSet<string>)[.. PathTokensOf(f), .. TagTokensOf(f)])).ToList();
+
+        private static bool Has(HashSet<string> tokens, string word) => tokens.Any(t => t.StartsWith(word, StringComparison.Ordinal));
+
+        /// <summary>Files that meet the query, at least one word of it by their own name or tags.</summary>
+        public IEnumerable<string> Files(IReadOnlyList<string> words)
+        {
+            // The words only a file can meet, looked up once.
+            var open = words.Where(w => !Has(_own, w)).ToList();
+            return _files.Where(f => open.All(w => Has(f.Tokens, w)) && words.Any(w => Has(f.Tokens, w))).Select(f => f.Path);
+        }
+
+        /// <summary>File names count for the whole archive, as in archives without file tags.</summary>
+        public bool Matches(IReadOnlyList<string> words) => words.All(w => Has(_own, w) || Has(_paths, w)) || Files(words).Any();
+    }
 
     public static MemoryIndex Build(IEnumerable<StoredArchive> archives, IEnumerable<VocabEntry> vocab)
     {
@@ -81,10 +107,23 @@ public sealed class MemoryIndex
         return result;
     }
 
+    private static List<string> QueryTokens(string query) => ParseQuery(query).Distinct()
+        .Select(t => t.Field.Length == 0 ? t.Word : t.Field + FieldSeparator + t.Word).ToList();
+
+    /// <summary>
+    /// The files of a found archive that the query is about. With file tags, those that meet all of it; otherwise, or
+    /// when no single file does, those whose names match (see <see cref="MatchingFiles"/>).
+    /// </summary>
+    public IReadOnlyList<string> FilesFor(StoredArchive archive, string query)
+    {
+        if (!_tagged.TryGetValue(archive.Id, out var tagged)) return MatchingFiles(archive, query);
+        var files = tagged.Files(QueryTokens(query)).ToList();
+        return files.Count > 0 ? files : MatchingFiles(archive, query);
+    }
+
     public IReadOnlyList<StoredArchive> Search(string query)
     {
-        var tokens = ParseQuery(query).Distinct()
-            .Select(t => t.Field.Length == 0 ? t.Word : t.Field + FieldSeparator + t.Word).ToList();
+        var tokens = QueryTokens(query);
         IEnumerable<StoredArchive> hits;
         if (tokens.Count == 0)
         {
@@ -100,7 +139,7 @@ public sealed class MemoryIndex
                 else ids.IntersectWith(matched);
                 if (ids.Count == 0) return [];
             }
-            hits = ids!.Select(id => _archives[id]);
+            hits = ids!.Where(id => !_tagged.TryGetValue(id, out var t) || t.Matches(tokens)).Select(id => _archives[id]);
         }
         return hits.OrderByDescending(a => a.Record.Number).ToList();
     }
@@ -119,6 +158,7 @@ public sealed class MemoryIndex
     private void IndexArchive(StoredArchive a)
     {
         _archives[a.Id] = a;
+        if (a.Files.Any(f => f.File.Tags.Count > 0)) _tagged[a.Id] = new TaggedArchive(a);
         foreach (var token in TokensOf(a).Distinct())
         {
             if (!_postings.TryGetValue(token, out var set))
@@ -175,7 +215,18 @@ public sealed class MemoryIndex
     }
 
     private static IEnumerable<string> TokensOf(StoredArchive a) =>
+        ArchiveTokensOf(a).Concat(a.Files.SelectMany(PathTokensOf)).Concat(a.Files.SelectMany(TagTokensOf));
+
+    /// <summary>What is said about the archive as a whole.</summary>
+    private static IEnumerable<string> ArchiveTokensOf(StoredArchive a) =>
         PlainTokensOf(a).Concat(FieldTokensOf(a)).Concat(NoteTokensOf(a));
+
+    private static IEnumerable<string> PathTokensOf(StoredFile f) => PlainAndField("file", f.File.RelativePath);
+
+    private static IEnumerable<string> TagTokensOf(StoredFile f) => f.File.Tags.SelectMany(t => PlainAndField("tag", t));
+
+    private static IEnumerable<string> PlainAndField(string field, string text) =>
+        Tokenize(text).SelectMany(w => (string[])[w, field + FieldSeparator + w]);
 
     /// <summary>Plain and field tokens together, so that each note is parsed only once.</summary>
     private static IEnumerable<string> NoteTokensOf(StoredArchive a) => a.Note is null ? []
@@ -189,7 +240,6 @@ public sealed class MemoryIndex
             ("name", f.Name), ("category", f.Category), ("desc", f.Description), ("studio", f.Studio), ("artist", f.Artist),
             .. f.Actors.Select(x => ("actor", (string?)x)), .. f.Tags.Select(x => ("tag", (string?)x)),
             ("type", a.Record.Type.ToString()),
-            .. a.Files.Select(sf => ("file", (string?)sf.File.RelativePath)),
         ];
         return texts.Where(t => t.Text is not null).SelectMany(t => Tokenize(t.Text!).Select(w => t.Field + FieldSeparator + w));
     }
@@ -201,7 +251,6 @@ public sealed class MemoryIndex
         [
             f.Name, f.Category, f.Description, f.Studio, f.Artist, .. f.Actors, .. f.Tags,
             Archive.ArchiveName.Base(a.Record.Number),
-            .. a.Files.Select(sf => sf.File.RelativePath),
         ];
         return texts.Where(t => t is not null).SelectMany(t => Tokenize(t!));
     }

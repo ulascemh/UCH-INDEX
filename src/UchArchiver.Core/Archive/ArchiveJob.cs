@@ -10,7 +10,11 @@ namespace UchArchiver.Core.Archive;
 public sealed record ArchiveRequest(string SourceFolder, string TargetRoot, ArchiveType Type, ArchiveFields Fields,
     IReadOnlySet<string>? ExcludedRelativePaths = null, long VolumeBytes = VolumePlanner.ChunkBytes, int CompressionLevel = 9,
     IReadOnlyList<string>? KnownRoots = null, bool CheckDuplicates = false,
-    NoteContent? Note = null);
+    NoteContent? Note = null)
+{
+    /// <summary>Tags of single files, by relative path ('/' separators).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>>? FileTags { get; init; }
+}
 
 /// <summary>
 /// The hashed files of a folder (manga covers and exclusions left out), the manga covers (cbz → image),
@@ -103,6 +107,9 @@ public sealed class ArchiveJob(Vault vault, VaultRepository repo, SevenZip seven
         var images = new Dictionary<string, MediaImage>(StringComparer.Ordinal);
         if (req.Type is ArchiveType.Video or ArchiveType.Manga)
             files = await ReadMediaAsync(req, files, scan.Covers, images, progress, ct);
+
+        if (req.FileTags is { Count: > 0 } fileTags)
+            files = files.Select(f => fileTags.TryGetValue(f.RelativePath, out var t) ? f with { Tags = t } : f).ToList();
 
         var password = Keyed.ArchivePassword(vault.Key, FolderHash.ContentHash(files));
         var totalBytes = files.Sum(f => f.Size);

@@ -279,6 +279,22 @@ public sealed class ArchiveJobTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_StoresFileTags_PasswordIsTheSameWithoutThem()
+    {
+        _src.File(Path.Combine("sub", "a.txt"), "a");
+        _src.File("b.txt", "b");
+        var plain = await Job().RunAsync(Req(), null, CancellationToken.None);
+        var tagged = await Job().RunAsync(Req() with
+        {
+            FileTags = new Dictionary<string, IReadOnlyList<string>> { ["sub/a.txt"] = ["photoset"], ["gone.txt"] = ["x"] },
+        }, null, CancellationToken.None);
+        Assert.Equal(plain.Password, tagged.Password);
+        var files = _repo.LoadAll()[1].Files.ToDictionary(f => f.File.RelativePath, f => f.File.Tags);
+        Assert.Equal(["photoset"], files["sub/a.txt"]);
+        Assert.Empty(files["b.txt"]);
+    }
+
+    [Fact]
     public async Task Run_Cancelled_DoesNotUseUpTheNumber()
     {
         _src.File("a.txt", "a");

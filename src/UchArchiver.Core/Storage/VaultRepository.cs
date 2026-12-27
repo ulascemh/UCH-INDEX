@@ -35,9 +35,7 @@ public sealed partial class VaultRepository(Vault vault)
 
         ThrowIfNumberTaken(rec.Number, exceptId: null);
 
-        var existingVocab = LoadVocabCore()
-            .Select(v => VocabKey(v.Kind, v.Value))
-            .ToHashSet();
+        var existingVocab = VocabKeysCore();
 
         using var tx = Conn.BeginTransaction();
         var archiveId = NextId("archives", tx);
@@ -67,15 +65,7 @@ public sealed partial class VaultRepository(Vault vault)
             fileId++;
         }
 
-        var vocabId = NextId("vocab", tx);
-        foreach (var v in VocabFrom(rec.Fields))
-        {
-            if (!existingVocab.Add(VocabKey(v.Kind, v.Value))) continue;
-            Execute(tx, "INSERT INTO vocab(id, blob_enc) VALUES($id, $b);",
-                ("$id", vocabId),
-                ("$b", FieldCipher.Encrypt(Key, JsonSerializer.SerializeToUtf8Bytes(v, Json), FieldCipher.Aad("vocab", "blob", vocabId))));
-            vocabId++;
-        }
+        AddVocabCore(tx, existingVocab, VocabFrom(rec.Fields).Concat(VocabFrom(files)));
 
         if (note is not null) SaveNoteCore(tx, archiveId, note);
 

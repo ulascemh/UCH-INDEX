@@ -5,6 +5,9 @@ public sealed record HashedFile(string RelativePath, long Size, byte[] Sha3)
 {
     /// <summary>Video metadata, for video files in video archives (null otherwise or when it could not be read).</summary>
     public VideoInfo? Video { get; init; }
+
+    /// <summary>The file's own tags, on top of those of its archive.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
 }
 
 /// <summary>AspectRatio is display aspect ratio like "16:9".</summary>
